@@ -32,6 +32,14 @@ Future<void> buildOpenTuiNativeAsset(
     input.config.code.targetOS,
     input.config.code.targetArchitecture,
   );
+  if (entry == null) {
+    // Noir ships no library for this target. The hook runs for every program
+    // that depends on Noir, so failing here would stop one that never draws,
+    // or that keeps a plain fallback, from building at all. Registering no
+    // code asset lets the build go on; the first native call in such a
+    // program fails, as there is no library to answer it.
+    return;
+  }
   final library = await resolveNativeAsset(
     packageRoot: input.packageRoot,
     entry: entry,
@@ -439,8 +447,17 @@ final class NativeManifest {
   final String commit;
   final Map<String, NativeManifestEntry> assets;
 
-  NativeManifestEntry entryFor(OS os, Architecture architecture) {
-    final key = '${_manifestOs(os)}-${_manifestArch(architecture)}';
+  /// The entry for a target, or null when Noir ships no library for it.
+  ///
+  /// Throws when one of the supported targets has no entry: that is a
+  /// damaged manifest, not a target to skip.
+  NativeManifestEntry? entryFor(OS os, Architecture architecture) {
+    final manifestOs = _manifestOs(os);
+    final manifestArch = _manifestArch(architecture);
+    if (manifestOs == null || manifestArch == null) {
+      return null;
+    }
+    final key = '$manifestOs-$manifestArch';
     final entry = assets[key];
     if (entry == null) {
       throw NativeAssetBuildException(
@@ -583,17 +600,18 @@ final class NativeAssetIntegrityException extends NativeAssetBuildException {
   const NativeAssetIntegrityException(super.message);
 }
 
-String _manifestOs(OS os) {
+/// The manifest name of [os], or null when no library is shipped for it.
+String? _manifestOs(OS os) {
   if (os == OS.macOS) return 'macos';
   if (os == OS.linux) return 'linux';
   if (os == OS.windows) return 'windows';
-  throw NativeAssetBuildException('Unsupported target OS: ${os.name}.');
+  return null;
 }
 
-String _manifestArch(Architecture architecture) {
+/// The manifest name of [architecture], or null when no library is shipped
+/// for it.
+String? _manifestArch(Architecture architecture) {
   if (architecture == Architecture.arm64) return 'arm64';
   if (architecture == Architecture.x64) return 'x64';
-  throw NativeAssetBuildException(
-    'Unsupported target architecture: ${architecture.name}.',
-  );
+  return null;
 }

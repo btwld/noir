@@ -1361,6 +1361,7 @@ void main() {
         String? term = 'xterm-256color',
         int? columns = 80,
       }) => inlineHostSupportsTerminal(
+        hasNativeLibrary: true,
         hasTerminal: hasTerminal,
         isWindows: isWindows,
         supportsAnsiEscapes: supportsAnsiEscapes,
@@ -1381,6 +1382,25 @@ void main() {
       // A terminal with no window size would make start() throw.
       expect(supported(columns: 0), isFalse);
       expect(supported(columns: null), isFalse);
+    });
+
+    test('needs a native library to render the row with', () {
+      bool supported({
+        required bool hasNativeLibrary,
+        bool isWindows = false,
+      }) => inlineHostSupportsTerminal(
+        hasNativeLibrary: hasNativeLibrary,
+        hasTerminal: true,
+        isWindows: isWindows,
+        supportsAnsiEscapes: true,
+        term: 'xterm-256color',
+        columns: 80,
+      );
+
+      expect(supported(hasNativeLibrary: true), isTrue);
+      // On a platform Noir bundles no library for, start() could only throw.
+      expect(supported(hasNativeLibrary: false), isFalse);
+      expect(supported(hasNativeLibrary: false, isWindows: true), isFalse);
     });
   });
 }

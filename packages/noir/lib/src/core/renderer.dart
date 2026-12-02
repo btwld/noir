@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 
 import '../ffi/bindings.dart';
+import '../ffi/library.dart';
 import '../ffi/types.dart';
 import 'buffer.dart';
 import 'color.dart';
@@ -15,6 +16,14 @@ Renderer createRendererForTesting(
   OpenTuiBindings bindings,
   RendererHandle handle,
 ) => Renderer._(bindings, handle, testing: true);
+
+/// Whether this process has a native library for [Renderer.create] to use.
+///
+/// False on a platform Noir bundles no library for, where creating a renderer
+/// can only fail. This loads nothing, so it does not show that a library which
+/// exists is compatible with the running system.
+@internal
+bool get rendererLibraryIsAvailable => OpenTuiNativeLibrary.isAvailable;
 
 /// Manages frame buffers, terminal rendering, and output flushing.
 class Renderer {

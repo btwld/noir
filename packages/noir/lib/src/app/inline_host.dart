@@ -156,6 +156,9 @@ final class InlineHost implements Disposable {
   /// as bold and underline still are. That is the behavior the `NO_COLOR`
   /// convention asks for.
   ///
+  /// On a platform Noir bundles no native library for, where [canDrawOn] is
+  /// false, this throws an exception saying that no native asset was found.
+  ///
   /// Throws [ArgumentError] when [columns] is missing for a sink that is not
   /// a terminal stream, or when it first reports a width that is not
   /// positive. An error [columns] itself throws on that first read is not
@@ -181,8 +184,10 @@ final class InlineHost implements Disposable {
   /// True for `stdout` or `stderr` attached to a terminal that understands
   /// escape sequences and reports a width. False for a redirected stream, a
   /// `dumb` terminal, a terminal with no window size, or any other
-  /// [StringSink]. A program normally keeps its own plain output for the
-  /// false case and starts a host only when this is true.
+  /// [StringSink]. False as well on a platform Noir bundles no native library
+  /// for, where a host could not render its row. A program normally keeps its
+  /// own plain output for the false case and starts a host only when this is
+  /// true.
   ///
   /// `Stdout.supportsAnsiEscapes` is documented as a best-effort check that
   /// does not recognize every terminal, so outside Windows the answer comes
@@ -190,6 +195,7 @@ final class InlineHost implements Disposable {
   static bool canDrawOn(StringSink sink) =>
       sink is io.Stdout &&
       inlineHostSupportsTerminal(
+        hasNativeLibrary: rendererLibraryIsAvailable,
         hasTerminal: sink.hasTerminal,
         isWindows: io.Platform.isWindows,
         supportsAnsiEscapes: sink.supportsAnsiEscapes,
@@ -528,12 +534,17 @@ final class InlineHost implements Disposable {
 @internal
 @visibleForTesting
 bool inlineHostSupportsTerminal({
+  required bool hasNativeLibrary,
   required bool hasTerminal,
   required bool isWindows,
   required bool supportsAnsiEscapes,
   required String? term,
   required int? columns,
 }) {
+  // Without a native library there is nothing to render the row with.
+  if (!hasNativeLibrary) {
+    return false;
+  }
   // A terminal that reports no width could not start a host.
   if (!hasTerminal || columns == null || columns <= 0) {
     return false;

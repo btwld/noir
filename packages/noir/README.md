@@ -359,8 +359,9 @@ Future<String> scan() => Future<String>.delayed(
   enters the alternate screen, hides the cursor, or handles an interrupt
   signal.
 - `InlineHost.canDrawOn` is false for a redirected stream, a `dumb` terminal,
-  and a terminal that reports no width. Keep your own plain output for that
-  case: the host has no non-terminal mode.
+  and a terminal that reports no width. It is also false on a platform Noir
+  bundles no [native library](#native-libraries) for. Keep your own plain
+  output for those cases: the host has no non-terminal mode.
 - The row is laid out one column narrower than the terminal, so it never
   wraps, and it is laid out again when the terminal is resized. Content that
   does not fit is cut by its own layout. Use `Expanded` for the part that may
@@ -442,6 +443,14 @@ package is incomplete or corrupt and the build fails.
 | macOS | `x64`, `arm64` |
 | Linux | `x64`, `arm64` |
 | Windows | `x64`, `arm64` |
+
+For any other native target, such as 32-bit ARM or RISC-V Linux, the build
+hook registers no native library and the build continues, so a program that
+depends on Noir still builds there. Noir has no library to render with on
+such a target, so `InlineHost.canDrawOn` is false there and a program that
+checks it keeps its plain output. Any call that does reach the native library,
+such as `InlineHost.start` or `runTuiApp`, throws an exception saying that no
+asset was found.
 
 The bundled macOS x64 and arm64 libraries require macOS 13.0 or later.
 For linked macOS applications, the build hook writes a temporary copy of the
