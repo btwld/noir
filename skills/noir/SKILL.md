@@ -300,9 +300,9 @@ try {
 ```
 
 - Start a host only when `InlineHost.canDrawOn(sink)` is true. It is false for
-  a redirected stream, a `dumb` terminal, and a terminal that reports no
-  width; print plain lines there. Pass `columns:` only for a sink that is not
-  `stdout` or `stderr` itself.
+  a redirected stream, a `dumb` terminal, a terminal that reports no width,
+  and a platform Noir bundles no native library for; print plain lines there.
+  Pass `columns:` only for a sink that is not `stdout` or `stderr` itself.
 - The host writes only to its sink: nothing reaches stdout, stdin is never
   read or reconfigured, there is no alternate screen, the cursor stays
   visible, and no interrupt handler is installed. There is no `TuiApp`, so

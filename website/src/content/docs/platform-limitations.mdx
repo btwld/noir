@@ -23,6 +23,14 @@ application needs before you distribute it.
 | Windows           | x64, arm64    | Desktop terminal applications |
 | Android, iOS, web | —             | Not supported                 |
 
+A program that depends on Noir still builds for a native target with no
+bundled library, such as 32-bit ARM or RISC-V Linux: the build hook leaves
+the library out instead of failing the build. Noir has no library to render
+with there, so `InlineHost.canDrawOn` is false and a program that checks it
+keeps its plain output. Any call that does reach the native library, such as
+`InlineHost.start` or `runTuiApp`, throws an exception saying that no asset
+was found.
+
 Run the packaged health check on the machine that will run the application:
 
 ```sh
