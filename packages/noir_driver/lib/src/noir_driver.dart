@@ -183,6 +183,16 @@ class NoirDriver {
 
   /// Starts [entryPoint] in drive mode and connects to its VM service.
   ///
+  /// The app starts with `dart run`, which resolves the app's package and
+  /// runs its build hooks before the program starts. With [build] false the
+  /// app starts as `dart <entryPoint>` does, with no such step. It then uses
+  /// the package config and the native assets that are already in
+  /// `.dart_tool`, so pass `build: false` only for an app in the package that
+  /// this process's own `dart test` or `dart run` built. On Windows a test
+  /// needs it once its process has loaded a native library: the build step
+  /// replaces the library's file, and Windows refuses that while the library
+  /// is loaded.
+  ///
   /// [width] and [height] set the emulated terminal size. The child's stdout
   /// and stderr are captured rather than inherited so the driving terminal
   /// stays clean for rendered frames; each line goes to [onAppOutput], which
@@ -199,6 +209,7 @@ class NoirDriver {
     int width = 80,
     int height = 24,
     List<String> arguments = const <String>[],
+    bool build = true,
     void Function(String line)? onAppOutput,
     Duration timeout = const Duration(seconds: 60),
     Duration requestTimeout = const Duration(seconds: 30),
@@ -224,7 +235,7 @@ class NoirDriver {
         Process.start(
           Platform.resolvedExecutable,
           <String>[
-            'run',
+            if (build) 'run',
             '--enable-vm-service=0',
             '--write-service-info=${serviceInfo.path}',
             target.path,

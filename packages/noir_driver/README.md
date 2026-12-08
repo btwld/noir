@@ -53,6 +53,21 @@ Expected: a frame painting "Count: 2"
             2 |
 ```
 
+## Starting without a build step
+
+`launch` starts the app with `dart run`, which runs the app's build hooks
+before the program starts. Pass `build: false` to skip that step for an app in
+the package under test:
+
+```dart
+final driver = await NoirDriver.launch('bin/app.dart', build: false);
+```
+
+The app then starts as `dart bin/app.dart` does, and uses the native assets
+that `dart test` has already built. On Windows a test needs this once its
+process has loaded a native library: the build step replaces the library's
+file, and Windows refuses that while the library is loaded.
+
 ## Locators
 
 `DriverLocator.byKey`, `.byType`, `.byText`, and `.focused` match exactly and
