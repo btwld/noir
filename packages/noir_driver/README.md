@@ -63,10 +63,22 @@ the package under test:
 final driver = await NoirDriver.launch('bin/app.dart', build: false);
 ```
 
-The app then starts as `dart bin/app.dart` does, and uses the native assets
-that `dart test` has already built. On Windows a test needs this once its
-process has loaded a native library: the build step replaces the library's
-file, and Windows refuses that while the library is loaded.
+The app then starts as `dart bin/app.dart` does, with the entry point as an
+absolute path, so that a file named like a `dart` command, such as `info`,
+still runs as a file. It loads native assets through
+`.dart_tool/native_assets.yaml`, the mapping that the package's last `dart run`
+or `dart test` wrote, so the files that mapping names must still exist when the
+app loads them:
+
+- From Dart 3.14, each `dart run` and `dart test` stages its native assets in a
+  temporary folder and deletes that folder when it exits. An app started with
+  `build: false` after another run has replaced the mapping and exited cannot
+  load them. Keep the default whenever another run can replace the mapping,
+  such as another launch with the default in the same package.
+- Before Dart 3.14, `dart run` copies native libraries to the same paths in
+  `.dart_tool` each time. On Windows that copy fails once the test process has
+  loaded one of those libraries, because Windows does not replace a loaded
+  file. That is the case `build: false` is for.
 
 ## Locators
 

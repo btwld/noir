@@ -1,66 +1,100 @@
 @TestOn('vm')
 @Tags(['safe-process-spawning'])
+// The first build of the package compiles two build hooks.
+@Timeout(Duration(minutes: 2))
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:noir_driver/noir_driver.dart';
 import 'package:test/test.dart';
 
-/// What `dart run` writes when it runs the build step. It goes to stdout or
-/// to stderr depending on the SDK, with no line break after it, so it starts
-/// the first line of that stream.
-const _buildStep = 'build hooks';
+/// A copy of `test/fixtures/launch_package`, a package of its own. Its build
+/// hook adds a line to `invocations.txt` each time it runs, and declares
+/// `launch.txt` as its input, so the next build after a change to that file
+/// runs the hook again. No other test builds this package.
+late Directory _package;
 
 void main() {
-  const probe = 'test/fixtures/driver_launch_probe.dart';
-
-  // This test is also what shows that the next one can fail: it finds the
-  // build step in the output of a launch that runs one.
-  test('an app starts with dart run, which runs its build step', () async {
-    final output = <String>[];
-    final driver = await NoirDriver.launch(
-      probe,
-      width: 20,
-      height: 3,
-      onAppOutput: output.add,
+  setUpAll(() async {
+    final fixture = Directory.current.absolute.uri.resolve(
+      'test/fixtures/launch_package/',
     );
-    addTearDown(driver.quit);
-    await _waitForProbe(driver, output);
+    _package = Directory.systemTemp.createTempSync('noir_driver_launch.');
+    for (final name in <String>['info', 'drive.dart', 'hook/build.dart']) {
+      final copy = File.fromUri(_package.uri.resolve(name));
+      copy.parent.createSync(recursive: true);
+      File.fromUri(fixture.resolve(name)).copySync(copy.path);
+    }
+    File.fromUri(_package.uri.resolve('pubspec.yaml')).writeAsStringSync(
+      File.fromUri(
+        fixture.resolve('pubspec.yaml'),
+      ).readAsStringSync().replaceAllMapped(
+        RegExp('path: (.+)'),
+        (match) =>
+            'path: '
+            '${jsonEncode(Directory.fromUri(fixture.resolve('${match[1]}/')).path)}',
+      ),
+    );
+    _writeLaunch('set up');
 
-    expect(output, contains(contains(_buildStep)));
+    await _dart(<String>['pub', 'get', '--offline']);
+    // Builds the package once, so each test starts from a built package.
+    await _dart(<String>['run', 'drive.dart']);
   });
 
-  test('build: false starts the app with no build step', () async {
-    final output = <String>[];
-    final driver = await NoirDriver.launch(
-      probe,
-      width: 20,
-      height: 3,
-      build: false,
-      onAppOutput: output.add,
-    );
-    addTearDown(driver.quit);
-    await _waitForProbe(driver, output);
+  tearDownAll(() {
+    if (_package.existsSync()) _package.deleteSync(recursive: true);
+  });
 
-    expect(output, isNot(contains(contains(_buildStep))));
-    // The app still sees the `dart` CLI as its executable, as under `dart run`.
-    expect(output, contains('executable: ${Platform.resolvedExecutable}'));
+  test('an app starts with dart run, which runs the build step', () async {
+    expect(await _drive('build'), 1);
+  });
+
+  test('build: false starts the app by its file, with no build step', () async {
+    expect(await _drive('no-build'), 0);
   });
 }
 
-/// Waits until the probe has painted and both of its lines are in [output].
-Future<void> _waitForProbe(NoirDriver driver, List<String> output) async {
-  await driver.waitForText('READY');
-  for (final ending in <String>['probe started', Platform.resolvedExecutable]) {
-    final deadline = DateTime.now().add(const Duration(seconds: 10));
-    while (!output.any((line) => line.endsWith(ending))) {
-      if (DateTime.now().isAfter(deadline)) {
-        fail(
-          'The app wrote no line ending with "$ending":\n${output.join('\n')}',
-        );
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-  }
+/// Changes the hook's input, then drives `info` with the build step for
+/// [mode] `build` and without it for `no-build`. Returns how many times the
+/// hook ran.
+///
+/// `drive.dart` starts as `dart drive.dart`, which builds nothing, inside the
+/// package: before Dart 3.13, `dart run <file>` builds the package of the
+/// working directory, not the file's.
+Future<int> _drive(String mode) async {
+  _writeLaunch(mode);
+  final before = _invocations();
+  final frame = await _dart(<String>['drive.dart', mode]);
+  // The app runs on the `dart` CLI, as under `dart run`.
+  expect(frame, contains('READY ${Platform.resolvedExecutable}'));
+  return _invocations() - before;
+}
+
+void _writeLaunch(String step) => File.fromUri(
+  _package.uri.resolve('launch.txt'),
+).writeAsStringSync('$step ${DateTime.now().microsecondsSinceEpoch}');
+
+int _invocations() {
+  final log = File.fromUri(_package.uri.resolve('invocations.txt'));
+  return log.existsSync() ? log.readAsLinesSync().length : 0;
+}
+
+/// Runs `dart` with [arguments] in the package, expects it to succeed, and
+/// returns what it printed.
+Future<String> _dart(List<String> arguments) async {
+  final result = await Process.run(
+    Platform.resolvedExecutable,
+    arguments,
+    workingDirectory: _package.path,
+  );
+  expect(
+    result.exitCode,
+    0,
+    reason:
+        'dart ${arguments.join(' ')}\n'
+        'stdout:\n${result.stdout}\nstderr:\n${result.stderr}',
+  );
+  return result.stdout as String;
 }
