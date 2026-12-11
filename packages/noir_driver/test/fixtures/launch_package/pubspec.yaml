@@ -1,0 +1,19 @@
+# A package of its own for driver_launch_test.dart, which copies it to a
+# temporary folder and makes each path absolute before `dart pub get`.
+name: noir_driver_launch_package
+publish_to: none
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  hooks: ^2.0.0
+  noir: any
+  noir_driver:
+    path: ../../..
+
+# The driver depends on Noir from pub.dev; the checkout's Noir replaces it, as
+# it does in this repository's workspace.
+dependency_overrides:
+  noir:
+    path: ../../../../noir

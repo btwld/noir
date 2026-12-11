@@ -1,0 +1,7 @@
+import 'dart:io';
+
+import 'package:noir/noir.dart';
+
+// Paints the executable it runs on. It is named `info`, as a `dart` command
+// is, so the CLI runs it only when it gets a path to the file.
+void main() => runTuiApp(Text('READY ${Platform.resolvedExecutable}'));

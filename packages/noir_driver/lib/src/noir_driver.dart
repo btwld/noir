@@ -183,6 +183,20 @@ class NoirDriver {
 
   /// Starts [entryPoint] in drive mode and connects to its VM service.
   ///
+  /// The app starts with `dart run`, which resolves the app's package and
+  /// runs its build hooks before the program starts. With [build] false the
+  /// app starts as `dart <entryPoint>` does, with no such step, and gets
+  /// [entryPoint] as an absolute path, so a file named like a `dart` command
+  /// still runs as a file. The app then loads native assets through
+  /// `.dart_tool/native_assets.yaml`, the mapping that the package's last
+  /// `dart run` or `dart test` wrote, and the files that mapping names must
+  /// still exist. From Dart 3.14 each run stages its native assets in a
+  /// temporary folder that it deletes when it exits, so keep the default
+  /// whenever another run can replace the mapping. Before Dart 3.14,
+  /// `dart run` copies native libraries to the same paths in `.dart_tool`
+  /// each time, and on Windows that copy fails once this process has loaded
+  /// one of them: that is the case [build] false is for.
+  ///
   /// [width] and [height] set the emulated terminal size. The child's stdout
   /// and stderr are captured rather than inherited so the driving terminal
   /// stays clean for rendered frames; each line goes to [onAppOutput], which
@@ -199,6 +213,7 @@ class NoirDriver {
     int width = 80,
     int height = 24,
     List<String> arguments = const <String>[],
+    bool build = true,
     void Function(String line)? onAppOutput,
     Duration timeout = const Duration(seconds: 60),
     Duration requestTimeout = const Duration(seconds: 30),
@@ -224,10 +239,11 @@ class NoirDriver {
         Process.start(
           Platform.resolvedExecutable,
           <String>[
-            'run',
+            if (build) 'run',
             '--enable-vm-service=0',
             '--write-service-info=${serviceInfo.path}',
-            target.path,
+            // `dart info` would run the CLI's own command.
+            if (build) target.path else target.absolute.path,
             ...arguments,
           ],
           environment: <String, String>{
