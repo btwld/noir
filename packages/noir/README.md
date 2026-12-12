@@ -322,81 +322,28 @@ only on Noir's high-level API; `noir` never depends on it.
 
 ## One Live Row Beside a Program's Own Output
 
-`runTuiApp` takes over the screen and the keyboard. A command-line program
-that only shows progress while its result goes to stdout uses `InlineHost`
-instead. It mounts a widget as one row and redraws that row in place on a sink
-you choose, normally stderr:
+For a command that reports a few steps, write plain lines to stderr. Keep
+stdout for the report. If you want a spinner, changing labels and a timer,
+`InlineHost` draws one row of widgets without taking over the screen or keyboard.
 
-```dart
-import 'dart:io';
+Run the [progress example](https://github.com/btwld/noir/blob/main/packages/noir/example/inline_progress.dart)
+from `packages/noir/`.
 
-import 'package:noir/noir.dart';
-
-Future<void> main() async {
-  final host = InlineHost.canDrawOn(stderr)
-      ? InlineHost.start(
-          sink: stderr,
-          child: const Row(children: [Spinner(), Text(' Scanning')]),
-        )
-      : null;
-  final String report;
-  try {
-    report = await scan();
-    host?.printAbove('Scan finished');
-  } finally {
-    host?.dispose();
-  }
-  stdout.writeln(report);
-}
-
-Future<String> scan() => Future<String>.delayed(
-  const Duration(seconds: 2),
-  () => 'Scanned 128 files.',
-);
+```sh
+dart run example/inline_progress.dart
+dart run example/inline_progress.dart 2> progress.log
 ```
 
-- The host writes only to its sink. It never writes to stdout, reads stdin,
-  enters the alternate screen, hides the cursor, or handles an interrupt
-  signal.
-- `InlineHost.canDrawOn` is false for a redirected stream, a `dumb` terminal,
-  and a terminal that reports no width. Keep your own plain output for that
-  case: the host has no non-terminal mode.
-- The row is laid out one column narrower than the terminal, so it never
-  wraps, and it is laid out again when the terminal is resized. Content that
-  does not fit is cut by its own layout. Use `Expanded` for the part that may
-  shrink, a `Text` overflow for how it shrinks, and `LayoutBuilder` to show a
-  shorter row below some width. Nothing is drawn in a one-column terminal.
-- A cell with no painted background keeps the terminal's own background, and
-  text in the default color over such a cell keeps the terminal's own text
-  color, so the row reads on a light terminal as well as a dark one. A partly
-  transparent color is blended first: a background over black, as on the full
-  screen, and a text color over the background behind it, or over black where
-  none is painted. Prefer opaque colors here. Pass `colors: false` to write no
-  color at all, which is what `NO_COLOR` asks for.
-- `printAbove` writes a line that stays in scrollback above the row. Send
-  finished steps and warnings through it rather than to the sink directly.
-  The line is written exactly as given, so that it can carry its own styling.
-  Escape any part that comes from outside the program, such as a file name: a
-  carriage return or an escape sequence in it reaches the terminal. End a
-  styled line with a reset, or its style carries into the row.
-- Frames run from timers on the isolate that started the host. Keep that
-  isolate idle: do long work in another isolate or in asynchronous steps.
-- `dispose` erases the row and stops the frame timer and the resize watcher.
-  Until then the host keeps the process alive. It does not throw when the row
-  can no longer be erased, so it is safe in a `finally` block.
-- A widget of the row may call `printAbove` and `dispose` from an animation
-  or ticker callback. While the row is being built, laid out, or painted,
-  which includes `build` and the `State` lifecycle methods, both throw a
-  `StateError` instead and leave the host running.
-- If the sink throws, the host stops for good. It cancels its timer and its
-  resize watcher, does not write to that sink again, and lets the error
-  surface once. `dispose` then does nothing.
-- When a terminal is made narrower it may re-wrap the row already on screen
-  before the next one is drawn, which can leave a fragment on the line above.
+The example checks `InlineHost.canDrawOn(stderr)` and uses plain lines on a
+redirected stream. A failed progress write stops the reporter. The scan
+can still finish, print its result or surface its own error. Dart 3.10 can
+prefix stdout with build-hook status when launching through `dart run`.
+For a distributed command, see [Building an executable](#building-an-executable).
 
-The [inline progress example](https://github.com/btwld/noir/blob/main/packages/noir/example/inline_progress.dart)
-runs a simulated scan in a second isolate and falls back to plain lines when
-stderr is not a terminal.
+Send warnings through `printAbove` while the row is live. Escape untrusted
+text first. Call `dispose` in a `finally` to stop the timer and resize watcher.
+See the [InlineHost API](https://pub.dev/documentation/noir/latest/noir/InlineHost-class.html)
+for width, colors and error behavior.
 
 ## Examples
 

@@ -612,14 +612,14 @@ void main() {
       contains('pin an exact commit or release tag'),
     );
     expect(readme, contains('Noir is at an early 0.0.x stage.'));
-    // Four complete, runnable samples: the one-line entry point, the two
-    // Quick Start apps, and the inline-host program. Fragments stay inline
-    // so every block compiles.
+    // The guide links to the runnable progress example instead of maintaining
+    // another implementation of the reporter's error handling.
     expect(
       RegExp(r'^```dart$', multiLine: true).allMatches(readme),
-      hasLength(4),
+      hasLength(3),
     );
     expect(readme, contains('InlineHost.canDrawOn(stderr)'));
+    expect(readme, contains('packages/noir/example/inline_progress.dart'));
     expect(readme, contains('void main() => runTuiApp(const MyApp('));
     expect(readme, contains('TuiApp.exit(context)'));
     expect(quickStart, contains('class HelloApp extends StatelessWidget'));
