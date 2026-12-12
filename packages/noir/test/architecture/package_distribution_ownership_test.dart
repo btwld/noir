@@ -606,7 +606,7 @@ void main() {
     expect(installStart, greaterThanOrEqualTo(0));
     expect(install, contains('dart pub add noir'));
     expect(install, isNot(contains('dart pub add noir:^')));
-    expect(install, contains('path: ../noir'));
+    expect(install, contains('path: ../noir/packages/noir\n'));
     expect(
       _normalized(install),
       contains('pin an exact commit or release tag'),
@@ -623,8 +623,10 @@ void main() {
     expect(readme, contains('void main() => runTuiApp(const MyApp('));
     expect(readme, contains('TuiApp.exit(context)'));
     expect(quickStart, contains('class HelloApp extends StatelessWidget'));
-    expect(quickStart, contains('class CounterApp extends StatefulWidget'));
-    expect(quickStart, contains('setState(() => _count++)'));
+    expect(
+      quickStart,
+      contains(_read('example/tutorials/first_app/step_01.dart').trim()),
+    );
     for (final staleClaim in <String>[
       'Core-framework 1.0',
       'Phase 9',

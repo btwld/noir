@@ -4,7 +4,7 @@
 [Examples](https://btwld.github.io/noir/examples/) ·
 [API reference](https://pub.dev/documentation/noir/latest/)
 
-Build terminal applications in Dart with declarative widgets and stateful
+Build interactive terminal applications in Dart with declarative widgets and stateful
 rebuilds. Noir provides a Flutter-like widget model, cell-based layout, focus,
 keyboard and mouse input, and animation. OpenTUI renders the output through
 bundled native libraries; Noir owns the Dart widget and resource lifecycles.
@@ -37,6 +37,9 @@ updates automatically when documentation changes reach `main`.
 
 - [Build your first app](https://btwld.github.io/noir/docs/getting-started/)
   — a runnable counter, from initial layout to state and user input.
+- [Test the counter](https://btwld.github.io/noir/docs/testing/#drive-the-whole-app)
+  — use the optional `noir_driver` development dependency to send keys and
+  check what the running application paints.
 - [Installation and platform requirements](https://btwld.github.io/noir/docs/installation/)
   — published packages, checkout dependencies, and supported systems.
 
@@ -63,7 +66,7 @@ evaluating an unreleased API, use a path dependency:
 
     dependencies:
       noir:
-        path: ../noir
+        path: ../noir/packages/noir
 
 The [repository](https://github.com/btwld/noir) is public. For a Git
 dependency, pin an exact commit or release tag rather than a moving branch.
@@ -105,7 +108,8 @@ class HelloApp extends StatelessWidget {
 }
 ```
 
-The complete version is available in [the hello example](https://github.com/btwld/noir/blob/main/packages/noir/example/hello.dart).
+Save this as `bin/main.dart` and run `dart run bin/main.dart`.
+See the complete [hello example](https://github.com/btwld/noir/blob/main/packages/noir/example/hello.dart).
 
 Stateful widgets persist a `State` object between supported rebuilds. Call
 `setState` after changing local state:
@@ -125,26 +129,27 @@ class CounterApp extends StatefulWidget {
 class _CounterAppState extends State<CounterApp> {
   int _count = 0;
 
-  void _incrementCounter() => setState(() => _count++);
+  void _increment() => setState(() => _count++);
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Count: $_count'),
-      Button(
-        label: 'Increase',
-        autofocus: true,
-        onPressed: _incrementCounter,
-      ),
-      const Text('Enter, Space, or click to increase. Ctrl+C to quit.'),
-    ],
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(1),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 1,
+      children: [
+        Text('Count: $_count'),
+        Button(autofocus: true, label: '+ Add one', onPressed: _increment),
+      ],
+    ),
   );
 }
 ```
 
-Save either complete example as `bin/main.dart`, then run `dart run bin/main.dart`
-in a terminal. The counter rebuilds its label after keyboard or mouse activation.
+Save this counter as `bin/noir_demo.dart` and run `dart run bin/noir_demo.dart`.
+Press Space to change `Count: 0` to `Count: 1`. The
+[application test](https://btwld.github.io/noir/docs/testing/#drive-the-whole-app)
+uses the same file and key.
 See [the counter example](https://github.com/btwld/noir/blob/main/packages/noir/example/counter.dart)
 for a larger layout and additional shortcuts.
 

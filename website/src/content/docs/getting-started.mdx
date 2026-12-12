@@ -22,7 +22,7 @@ dart create -t console noir_demo
 cd noir_demo
 ```
 
-The template writes `bin/noir_demo.dart`. That is the one file you will edit.
+The template creates the application entry point at `bin/noir_demo.dart`.
 
 ## 2. Add Noir
 
@@ -75,6 +75,10 @@ Three parts matter here:
 
 ## 4. Run it and press the button
 
+To [test the focused counter](/docs/testing#drive-the-whole-app), run the
+test before starting the development runner. That keeps the two builds
+from competing for a loaded native library on Windows with Dart before 3.14.
+
 Start the entry point through Noir's development runner:
 
 ```sh
@@ -88,7 +92,7 @@ button. Each activation adds one.
 
 If the keyboard does nothing, focus the terminal window. The Button has
 `autofocus: true`, so Noir gives it primary focus when the tree mounts. Press
-Ctrl+C to exit; Noir restores the terminal modes it owns.
+Ctrl+C when you are ready to exit.
 
 For a normal launch without the source watcher, run
 `dart run bin/noir_demo.dart` instead.
@@ -103,6 +107,7 @@ Leave the runner open. Change one word in the `Text` widget and save the file:
 ```
 
 The label changes while the current count and the focus stay in place.
+If you added the counter test, change its two `Count:` expectations to `Total:`.
 
 <TerminalFrame id="first-app-total" />
 

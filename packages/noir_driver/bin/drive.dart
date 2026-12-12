@@ -26,10 +26,9 @@
 // `--json` makes `capture` and `tree` print one JSON object per command
 // instead of formatted text; `capture --cells` is already JSON either way.
 //
-// Frames and tree output go to stdout; status and errors go to stderr, so a
-// piped run captures exactly the app's rendered output. Pass
-// `--verbosity=error` when redirecting: Dart writes its build-hook status to
-// stdout, which otherwise lands in front of the first captured row.
+// The driver writes frames to stdout and diagnostics to stderr. Dart 3.10
+// can prefix stdout with build-hook status even with --verbosity=error.
+// The README shows how to run this script directly for strict JSON.
 //
 //     printf 'capture --ansi\nkey up\ncapture --ansi\nquit\n' | \
 //       dart run --verbosity=error noir_driver:drive example/counter.dart

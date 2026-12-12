@@ -1,6 +1,6 @@
 ---
 title: Test an app
-description: Check the behavior your Noir application owns through public state and lifecycle seams.
+description: Test state and lifecycle, then use noir_driver to check what your running app paints.
 ---
 
 # Test an app
@@ -9,9 +9,10 @@ Test what your application promises, at the narrowest boundary that proves it.
 Noir does not export a widget-test harness, so application tests should not
 import repository helpers or anything under `package:noir/src/`.
 
+Add the test package to your project.
+
 ```sh
 dart pub add --dev test
-dart test
 ```
 
 ## Choose the boundary
@@ -97,66 +98,57 @@ them.
 
 ## Drive the whole app
 
-When what you need to prove is what the app paints, run it. Noir ships drive
-mode: with `NOIR_DRIVE=1` in its environment, `runTuiApp` mounts the app into a
-headless binding that paints into OpenTUI's non-terminal testing renderer and
-publishes a VM-service surface. Nothing in your `main()` changes.
-
-`noir_driver` is the client:
+Use the counter from [Your first app](/docs/getting-started) after step 3.
+Stop the interactive runner before testing.
+The button already has focus, so Space can activate it without adding a key
+or changing `main()`. If you made the step 5 label edit, replace `Count:`
+with `Total:` in both expectations.
 
 <Availability of="driver" setup={false}>
-  `noir_driver` 0.0.4 requires Noir 0.0.8.
+  Add `noir_driver` as a development dependency for process-level tests.
 </Availability>
 
 ```sh
 dart pub add --dev noir_driver
 ```
 
-```dart
+Replace the template test in `test/noir_demo_test.dart` with this file.
+
+```dart filename="test/noir_demo_test.dart"
 import 'package:noir_driver/noir_driver.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('the counter counts', () async {
-    final driver = await NoirDriver.launch('bin/app.dart');
+  test('Space increments the focused counter', () async {
+    final driver = await NoirDriver.launch('bin/noir_demo.dart');
     addTearDown(driver.quit);
 
-    await driver.clickLocator(const DriverLocator.byKey('increment'));
-
+    expect(await driver.capture(), DriverFrameMatchers.containsText('Count: 0'));
+    await driver.sendKey('space');
     expect(await driver.capture(), DriverFrameMatchers.containsText('Count: 1'));
   });
 }
 ```
 
-Keys and mouse reports are encoded to escape bytes and injected through the
-app's production ANSI parser, and locator clicks resolve through the production
-render tree's hit testing, so a driven interaction takes the path a real
-terminal would. A failed frame assertion prints the captured rows.
-
-It needs no TTY and no raw mode, which also makes it the way to check painted
-output in CI. The same client drives an app from the command line:
+Run it from the project root.
 
 ```sh
-dart run noir_driver:drive bin/app.dart --size 100x30
+dart test test/noir_demo_test.dart
 ```
 
-This drives a live app process rather than mounting widgets, so reach for it
-when the rendered result is the thing under test, and keep unit tests for the
-logic underneath. Its output is real Noir rendering, but it is not evidence of
-raw-mode cleanup or of any particular terminal emulator — see
-[Platform support](/docs/platform-limitations).
+The driver starts a separate app process and sends input through Noir's ANSI
+parser. OpenTUI paints into its testing renderer without a TTY. Failed frame
+assertions show the captured rows. Use `captureCells()` for colors, attributes
+and trailing spaces. See the [driver guide](https://github.com/btwld/noir/blob/main/packages/noir_driver/README.md#from-the-command-line)
+for shell commands and the Dart 3.10 build-hook limitation.
 
-Known limits: a continuously animating app never reports `stable: true`, and
-capture keeps working anyway; an app whose own quit path calls `exit` ends the
-session; `reload` inherits `reassemble()`'s limits, so `main()` and `initState`
-bodies still need a restart; and `DriverFrame.lines` is right-trimmed, so
-trailing-space bugs need `captureCells`.
+For a continuously animating screen, wait for specific text or a control.
+The screen can still be captured even when it never reports `stable: true`.
 
 ## Contributing to Noir itself
 
-The repository has four framework test compositions and a live-process driver.
-They are deliberately absent from the published package, so an application
-cannot import them. If you are changing the framework, read
+The four in-process framework helpers are private to the repository.
+Application tests use the published driver for rendered output. If you are changing the framework, read
 [CONTRIBUTING.md](https://github.com/btwld/noir/blob/main/CONTRIBUTING.md)
 and the
 [test helper guide](https://github.com/btwld/noir/blob/main/packages/noir/test/helpers/README.md).

@@ -25,45 +25,28 @@ dart pub add --dev noir_driver
 
 ## Use it from a test
 
-```dart
-import 'package:noir_driver/noir_driver.dart';
-import 'package:test/test.dart';
+[Drive the tutorial counter](https://btwld.github.io/noir/docs/testing/#drive-the-whole-app)
+using its unchanged `bin/noir_demo.dart` entry point. The test registers
+`driver.quit` for teardown, sends Space and checks the new count. A failed
+`DriverFrameMatchers.containsText` assertion includes the captured rows.
 
-void main() {
-  test('the counter counts', () async {
-    final driver = await NoirDriver.launch('bin/app.dart');
-    addTearDown(driver.quit);
-
-    await driver.clickLocator(const DriverLocator.byKey('increment'));
-
-    expect(await driver.capture(), DriverFrameMatchers.containsText('Count: 1'));
-  });
-}
-```
-
-A failed assertion prints the frame:
-
-```
-Expected: a frame painting "Count: 2"
-  Actual: <Instance of 'DriverFrame'>
-   Which: no row contains it.
-          captured 20x3 frame:
-            0 |   Noir Counter
-            1 |    Count: 1
-            2 |
-```
+Use `captureCells()` for color, attributes and trailing spaces. A normal
+`capture()` trims trailing spaces on each line.
 
 ## Starting without a build step
+
+The `build` option is available in source after `noir_driver` 0.0.4.
+Keep the default for the tutorial and for normal application testing.
 
 `launch` starts the app with `dart run`, which runs the app's build hooks
 before the program starts. Pass `build: false` to skip that step for an app in
 the package under test:
 
 ```dart
-final driver = await NoirDriver.launch('bin/app.dart', build: false);
+final driver = await NoirDriver.launch('bin/noir_demo.dart', build: false);
 ```
 
-The app then starts as `dart bin/app.dart` does, with the entry point as an
+The app then starts as `dart bin/noir_demo.dart` does, with the entry point as an
 absolute path, so that a file named like a `dart` command, such as `info`,
 still runs as a file. It loads native assets through
 `.dart_tool/native_assets.yaml`, the mapping that the package's last `dart run`
@@ -133,30 +116,38 @@ response that is already available. Launching, the input request itself, and
 
 ## From the command line
 
-```sh
-dart run noir_driver:drive bin/app.dart --size 100x30
-```
-
-Commands are read from stdin, one per line, interactively or from a pipe:
+From the [tutorial project](https://btwld.github.io/noir/docs/getting-started/),
+run the counter and capture it before and after pressing Space.
 
 ```sh
-printf 'capture --ansi\nkey up\ncapture --ansi\nquit\n' |
-  dart run --verbosity=error noir_driver:drive bin/app.dart
+printf 'capture --plain\nkey space\ncapture --plain\nquit\n' |
+  dart run --verbosity=error noir_driver:drive bin/noir_demo.dart --size 80x24 --json
 ```
 
-`capture [--ansi|--plain|--cells]`, `tree [depth]`, `find`/`wait` with a
-locator, `key`, `type`, `click`, `scroll`, `resize`, `reload`, `watch on|off`,
-and `quit`. Frames go to stdout and status to stderr, so a piped run captures
-exactly the rendered output.
+The driver writes frames to stdout and status to stderr. **Dart 3.10** can
+prepend build-hook messages to stdout even with `--verbosity=error`, so the
+first line may fail JSON parsing despite a successful exit. The Dart test
+client avoids parsing the launcher's output.
 
-## What this is not
+For strict JSON on Dart 3.10, use the [sibling source checkout](https://btwld.github.io/noir/docs/installation/)
+with both packages resolved from that checkout. From the application folder
+after `dart pub get`, run the driver script with the app's package configuration.
 
-It drives a live app process rather than mounting widgets, so it does not
-replace Noir's in-process test harnesses — use those for widget behavior.
+```sh
+printf 'capture --plain\nkey space\ncapture --plain\nquit\n' |
+  dart --packages=.dart_tool/package_config.json ../noir/packages/noir_driver/bin/drive.dart bin/noir_demo.dart --size 80x24 --json
+```
 
-Its output is real Noir rendering through OpenTUI's non-terminal testing
-renderer. That is not evidence of raw-mode cleanup, nor of Kitty, Sixel,
-OSC52, tmux, or Screen behavior in a named terminal emulator.
+This skips the outer launcher only. The driver still builds the child app.
+Expect two JSON lines containing `Count: 0` and `Count: 1` before the tutorial
+label edit. For interactive commands, run `dart run noir_driver:drive bin/noir_demo.dart`.
+Use `capture --cells`, `tree`, `find`, `wait`, `key`, `type`, `click`, `scroll`,
+`resize`, `reload`, `watch on|off` and `quit`.
+
+## What a capture proves
+
+A capture shows a live app's output in OpenTUI's non-terminal renderer.
+Verify raw-mode cleanup, Kitty, Sixel and OSC52 in the target terminal.
 
 Known limits: a continuously animating app never reports `stable: true`, and
 capture keeps working anyway; an app whose own quit path calls `exit` ends the
