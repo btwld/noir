@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:noir_driver/noir_driver.dart';
 import 'package:test/test.dart';
@@ -23,12 +24,11 @@ void main() {
   });
 
   test(
-    'noir_drive accepts locator find, wait, and click grammar',
+    'direct script emits strict JSON for locators and clicks',
     () async {
       final process = await Process.start(Platform.resolvedExecutable, <String>[
-        'run',
-        '--verbosity=error',
-        'noir_driver:drive',
+        '--packages=${await Isolate.packageConfig}',
+        'bin/drive.dart',
         'test/fixtures/noir_drive_cli_probe.dart',
         '--size',
         '16x3',
@@ -61,7 +61,11 @@ quit
       final stderrText = await stderrFuture;
       expect(code, 0, reason: 'stdout:\n$stdoutText\n\nstderr:\n$stderrText');
 
-      final messages = decodeToolJsonObjects(stdoutText);
+      // A caller piping the script to a parser sees the entire output.
+      final messages = const LineSplitter()
+          .convert(stdoutText)
+          .map((line) => jsonDecode(line) as Map<String, Object?>)
+          .toList();
       expect(messages, hasLength(11), reason: stdoutText);
       expect(messages.first['root'], isA<Map<String, Object?>>());
       expect(messages[1]['key'], 'increment');

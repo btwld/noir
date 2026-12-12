@@ -24,12 +24,10 @@ and is never published.
 
 ## Purpose and architecture
 
-Noir is a Flutter-like reactive terminal UI framework for Dart, backed by
-OpenTUI.
-
-> Widgets declare. Elements preserve identity. RenderObjects layout and record
-> paint. The compositor talks to OpenTUI. The native layer owns FFI, memory,
-> ABI, and binaries.
+Use [the product scope](GOALS.md#what-belongs-in-noir) to decide what belongs
+in the framework. Before extending an API, name the application behavior,
+show where existing composition falls short and identify a public test that
+would demonstrate the improvement.
 
 Keep each concern in its owning layer:
 
@@ -94,7 +92,7 @@ remove obsolete API shapes instead of adding compatibility shims.
 
 ## Authorized local verification
 
-The repository is one Pub workspace. `dart pub get` at the root resolves both
+The repository is one Pub workspace. `dart pub get` at the root resolves all three
 packages together, and `dart analyze --fatal-infos` at the root covers every
 package.
 

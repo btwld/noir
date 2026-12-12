@@ -18,10 +18,13 @@ const _documentationRoots = <String>[
 ];
 
 const _standaloneDocuments = <String>[
+  '../../README.md',
+  '../../GOALS.md',
   'README.md',
   '../../CONTRIBUTING.md',
   '../../AGENTS.md',
   '../noir_signals/README.md',
+  '../noir_driver/README.md',
   '../../website/README.md',
   '../../website/DESIGN.md',
 ];

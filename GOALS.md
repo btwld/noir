@@ -4,6 +4,22 @@ This document is the durable standard for Noir. The current candidate is
 described at the top of [`CHANGELOG.md`](packages/noir/CHANGELOG.md); open work lives in
 GitHub issues and pull requests.
 
+## What belongs in Noir
+
+Noir helps Dart developers build interactive terminal applications and test
+what people see and do. Preserve focus, state and readable cell layouts as
+the screen changes. A developer should be able to run the same entry point
+in a terminal and through the optional `noir_driver` test client.
+
+Start with a real application task. Compose existing widgets first. Add a
+public primitive when the task needs reusable terminal behavior that the
+current API cannot express. Keep product decisions, domain models, data
+fetching and page chrome in the application or a specialized package.
+
+A command that only reports progress can write plain lines to stderr.
+Use `InlineHost` when a live row of widgets earns the native dependency.
+Progress is optional. Its failure must leave the command's result intact.
+
 ## Architectural invariant
 
 > Widgets declare. Elements preserve identity. RenderObjects layout and record

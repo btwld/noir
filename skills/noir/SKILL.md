@@ -50,8 +50,8 @@ almost never need the low-level or FFI import.
 4. **Compose from the shipped catalog.** Prefer an existing widget or example
    pattern. Do not invent Flutter or generic-TUI APIs that Noir does not export.
 5. **Validate at the right layer.** Test state owners and callbacks directly,
-   add a headless lifecycle check when useful, and inspect a drive-mode capture
-   for visual or interactive work.
+   use a headless mount for lifecycle checks, and use `noir_driver` to
+   assert what the running app paints after input.
 
 ## Reference routing
 
@@ -388,11 +388,10 @@ a layout box around it. `waitForText` polls painted capture rows; `byText`
 reads `Text`/`RichText` source. CLI tree defaults to depth 2; `find` and
 `click` always use the full tree.
 
-Outside the repo the extension surface still activates. The drive CLI and the
-`NoirDriver` client ship as the published `package:noir_driver`, separate from
-`package:noir`. The surface is development tooling rather than stable API.
-Drive mode is for looking at and driving a live app; automated assertions
-belong in ordinary tests (`references/testing.md`).
+Add `noir_driver` as a development dependency for process-level assertions.
+See [testing](references/testing.md) for choosing the right boundary and the
+[driver guide](https://github.com/btwld/noir/blob/main/packages/noir_driver/README.md#from-the-command-line)
+for unprefixed output on Dart 3.10.
 
 ## Terminal-specific gotchas
 
