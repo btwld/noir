@@ -1,12 +1,11 @@
 // Inline progress: one live row on stderr while the report goes to stdout.
 //
 //   dart run example/inline_progress.dart
-//   dart run example/inline_progress.dart > report.txt
 //   dart run example/inline_progress.dart 2> progress.log
 //
-// With stdout redirected the row still animates on the terminal. With stderr
-// redirected there is no terminal to draw on, so each step is one plain line
-// that is never redrawn.
+// Dart 3.10 can prefix stdout with hook status even with --verbosity=error.
+// With stdout redirected the row still animates on the terminal. Redirect
+// stderr to log the start and finish of each step as plain lines.
 //
 // The simulated scan runs in a second isolate and reports over a port. The
 // main isolate stays idle, which is what lets the spinner keep turning. Pass
@@ -33,41 +32,91 @@ Future<void> main(List<String> arguments) async {
   final stepDuration = Duration(
     milliseconds: arguments.isEmpty ? 900 : int.parse(arguments.single),
   );
-  final progress = InlineHost.canDrawOn(stderr)
-      ? LiveProgress(
-          stderr,
-          colors: (Platform.environment['NO_COLOR'] ?? '').isEmpty,
-        )
-      : PlainProgress(stderr);
-
   final events = ReceivePort();
-  await Isolate.spawn(_scan, (
-    events: events.sendPort,
-    stepDuration: stepDuration,
-  ));
+  try {
+    await Isolate.spawn(_scan, (
+      events: events.sendPort,
+      stepDuration: stepDuration,
+    ));
+    ScanProgress? progress;
+    Future<void>? done;
+    try {
+      final sink = stderr;
+      done = sink.done;
+      progress = InlineHost.canDrawOn(sink)
+          ? LiveProgress(
+              sink,
+              colors: (Platform.environment['NO_COLOR'] ?? '').isEmpty,
+            )
+          : PlainProgress(sink);
+    } on Object {
+      // Some launchers provide no usable stderr. Keep the scan running.
+    }
+    await reportScan(
+      events,
+      progress: progress,
+      progressDone: done,
+      output: stdout,
+    );
+  } finally {
+    events.close();
+  }
+}
+
+/// Follows the scan to completion and writes its result to [output].
+Future<void> reportScan(
+  Stream<Object?> events, {
+  required ScanProgress? progress,
+  required StringSink output,
+  Future<void>? progressDone,
+}) async {
+  void stopProgress() {
+    final active = progress;
+    progress = null;
+    try {
+      active?.close();
+    } on Object {
+      // Reporting is optional. Preserve the scan result or its original error.
+    }
+  }
+
+  // An IOSink can fail after write() returns. Never wait for stderr to close.
+  if (progressDone != null) {
+    unawaited(
+      progressDone.then<void>(
+        (_) => stopProgress(),
+        onError: (Object _) => stopProgress(),
+      ),
+    );
+  }
 
   final watch = Stopwatch();
   int? running;
   try {
     await for (final event in events) {
-      if (running != null) {
-        progress.finished(running, watch.elapsed);
+      final active = progress;
+      if (active != null) {
+        // The live row also writes from timers. Guard only the reporter so
+        // errors from the event stream and primary output still reach main.
+        runZonedGuarded(() {
+          final previous = running;
+          if (previous != null) active.finished(previous, watch.elapsed);
+          if (event is int) {
+            running = event;
+            watch
+              ..reset()
+              ..start();
+            active.started(event);
+          }
+        }, (_, _) => stopProgress());
       }
-      if (event is! int) {
-        break;
-      }
-      running = event;
-      watch
-        ..reset()
-        ..start();
-      progress.started(event);
+      if (event is! int) break;
     }
   } finally {
-    events.close();
-    progress.close();
+    stopProgress();
   }
 
-  stdout.writeln('Scan complete: ${scanSteps.length} steps.');
+  output.writeln('Scan complete: ${scanSteps.length} steps.');
 }
 
 /// The simulated work. It only waits, where a real scan would compute.
@@ -126,12 +175,15 @@ final class LiveProgress implements ScanProgress {
 
   @override
   void close() {
-    _host?.dispose();
-    _step.dispose();
+    try {
+      _host?.dispose();
+    } finally {
+      _step.dispose();
+    }
   }
 }
 
-/// Writes one line per step, for a stream that is not a terminal.
+/// Logs the start and finish of each step on a redirected stream.
 final class PlainProgress implements ScanProgress {
   /// Reports on [sink] without any control sequence.
   PlainProgress(this._sink);
