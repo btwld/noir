@@ -5,6 +5,26 @@ import 'package:test/test.dart';
 
 void main() {
   group('sgrSequence', () {
+    test('uses OpenTUI style bits below the link ID', () {
+      // Independent values from TextAttributes in the pinned Zig ansi.zig.
+      // A writer and a widget using the same wrong Attr would otherwise agree.
+      expect(
+        [
+          Attr.bold,
+          Attr.dim,
+          Attr.italic,
+          Attr.underline,
+          Attr.blink,
+          Attr.reverse,
+          Attr.strike,
+        ],
+        [1, 2, 4, 8, 16, 32, 128],
+      );
+      expect(sgrSequence(attributes: 64), '\x1b[0m'); // Hidden, unsupported.
+      expect(sgrSequence(attributes: 128), '\x1b[0;9m');
+      expect(sgrSequence(attributes: (42 << 8) | 129), '\x1b[0;1;9m');
+    });
+
     test('starts from a reset, then lists attributes and both colors', () {
       expect(
         sgrSequence(
@@ -196,17 +216,17 @@ void main() {
       );
     });
 
-    test('ignores every bit that is not an attribute flag', () {
+    test('ignores link IDs and hidden, but preserves strike', () {
       expect(
         encodeAnsiRow(const <AnsiRowCell>[
           // Link identifiers live above the attribute byte.
           AnsiRowCell('a', attributes: 0x100),
           AnsiRowCell('b', attributes: 0x200 | Attr.bold),
-          // The eighth bit has no flag in Attr and no SGR code here.
-          AnsiRowCell('c', attributes: 0x80 | Attr.bold),
-          AnsiRowCell('d', attributes: 0x80),
+          AnsiRowCell('c', attributes: 0x40 | Attr.bold),
+          AnsiRowCell('d', attributes: 0x40),
+          AnsiRowCell('e', attributes: 0x300 | 0x80),
         ]),
-        'a\x1b[0;1mbc\x1b[0md',
+        'a\x1b[0;1mbc\x1b[0md\x1b[0;9me\x1b[0m',
       );
     });
 
