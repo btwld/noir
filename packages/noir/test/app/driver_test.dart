@@ -128,6 +128,7 @@ void main() {
           RichText(
             text: TextSpan(
               text: 'Noir',
+              style: const TextStyle(decoration: TextDecoration.lineThrough),
               uri: Uri.parse('https://example.test/noir'),
             ),
           ),
@@ -137,6 +138,8 @@ void main() {
       final capture = host.capture(format: DriverCaptureFormat.cells);
       final rows = (capture['rows']! as List<Object?>)
           .cast<Map<String, Object?>>();
+      final attrs = (rows.single['attrs']! as List<Object?>).cast<int>();
+      expect(attrs.take(4).map((word) => word & 0xff), [128, 128, 128, 128]);
       expect(rows.single['links'], <String?>[
         'https://example.test/noir',
         'https://example.test/noir',

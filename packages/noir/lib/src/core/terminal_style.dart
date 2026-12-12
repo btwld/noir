@@ -103,6 +103,6 @@ abstract final class Attr {
   /// Reverse-video effect.
   static const int reverse = 1 << 5;
 
-  /// Strikethrough decoration.
-  static const int strike = 1 << 6;
+  /// Strikethrough (128). OpenTUI reserves bit 6 (64) for hidden text.
+  static const int strike = 1 << 7;
 }

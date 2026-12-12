@@ -512,6 +512,10 @@ corrupt package.
 
 ## Known Limitations
 
+Use `Attr.strike` for strikethrough. The corrected raw cell bit is 128.
+OpenTUI reserves 64 for hidden text. Refresh any stored cell captures that
+used 64 for strikethrough.
+
 - Kitty, Sixel, and OSC52 acceptance depends on the terminal or multiplexer.
   Automated coverage verifies protocol selection, deterministic block fallback,
   clipping, sizing, and OSC52 argument/status behavior. Direct Kitty graphics,

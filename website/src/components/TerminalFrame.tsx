@@ -16,7 +16,7 @@ const dim = 1 << 1;
 const italic = 1 << 2;
 const underline = 1 << 3;
 const reverse = 1 << 5;
-const strike = 1 << 6;
+const strike = 1 << 7;
 
 /** Styles one run. Unstyled cells keep the site's terminal ink and surface. */
 function runStyle({ fg, bg, attrs = 0 }: TerminalRun) {
