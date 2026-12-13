@@ -37,4 +37,37 @@ void main() {
     expect(stderrText, contains('\r\x1b[Kstep done\n'));
     expect(stderrText, endsWith('\r\x1b[K'));
   });
+
+  test('canDrawOn accepts a terminal where Noir has a library', () async {
+    // The tests run on a platform Noir bundles a library for, so a capable
+    // terminal must still be one a host can draw on.
+    final result = await Process.run(
+      Platform.resolvedExecutable,
+      <String>['run', 'test/fixtures/inline_host_can_draw_probe.dart'],
+      workingDirectory: Directory.current.path,
+      environment: <String, String>{'TERM': 'xterm-256color'},
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    final stdoutText = result.stdout as String;
+    expect(result.exitCode, 0, reason: '$stdoutText\n${result.stderr}');
+    expect(stdoutText, contains('canDrawOn=true'));
+  });
+
+  test('canDrawOn still refuses a dumb terminal there', () async {
+    final result = await Process.run(
+      Platform.resolvedExecutable,
+      <String>['run', 'test/fixtures/inline_host_can_draw_probe.dart'],
+      workingDirectory: Directory.current.path,
+      environment: <String, String>{'TERM': 'dumb'},
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    final stdoutText = result.stdout as String;
+    expect(result.exitCode, 0, reason: '$stdoutText\n${result.stderr}');
+    expect(
+      stdoutText,
+      contains(Platform.isWindows ? 'canDrawOn=true' : 'canDrawOn=false'),
+    );
+  });
 }

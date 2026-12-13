@@ -283,8 +283,9 @@ Use plain stderr for simple progress. When a live row needs widgets, follow
 the [runnable progress example](https://github.com/btwld/noir/blob/main/packages/noir/example/inline_progress.dart).
 It owns the row, handles progress failures and keeps stdout for the report.
 
-- Check `InlineHost.canDrawOn(stderr)` before mounting. Use plain lines on
-  redirected streams. Respect `NO_COLOR` and allow for narrow terminals.
+- Check `InlineHost.canDrawOn(stderr)` before mounting. Use plain lines when
+  it returns false. It does not validate a development override set through
+  `OPENTUI_LIBRARY_PATH`. Respect `NO_COLOR` and allow for narrow terminals.
 - Send finished steps through `printAbove`. Escape untrusted text first.
   Dispose the host in a `finally` and keep reporting errors separate from
   scan failures. The host can also write from a timer.

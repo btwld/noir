@@ -83,6 +83,45 @@ void main() {
     },
   );
 
+  test('canDrawOn asks the native layer whether a library exists', () {
+    final library = _read('lib/src/ffi/library.dart');
+    final renderer = _read('lib/src/core/renderer.dart');
+    final inlineHost = _read('lib/src/app/inline_host.dart');
+
+    // The native layer owns the answer and takes it from the running
+    // platform and the development override.
+    _expectTokensInOrder(library, <String>[
+      "const _overrideVariable = 'OPENTUI_LIBRARY_PATH';",
+      'static bool get isAvailable => openTuiLibraryIsAvailable(',
+      'abi: Abi.current(),',
+      'overridePath: Platform.environment[_overrideVariable],',
+    ]);
+    expect(
+      library,
+      contains(
+        '(overridePath != null && overridePath.isNotEmpty) ||\n'
+        '    bundledOpenTuiAbis.contains(abi);',
+      ),
+    );
+
+    // It reaches the app layer through core, never by an FFI import.
+    expect(
+      renderer,
+      contains(
+        'bool get rendererLibraryIsAvailable => '
+        'OpenTuiNativeLibrary.isAvailable;',
+      ),
+    );
+    expect(inlineHost, isNot(contains('/ffi/')));
+    expect(inlineHost, isNot(contains('dart:ffi')));
+    _expectTokensInOrder(inlineHost, <String>[
+      'static bool canDrawOn(StringSink sink) =>',
+      'hasNativeLibrary: rendererLibraryIsAvailable,',
+      'bool inlineHostSupportsTerminal({',
+      'if (!hasNativeLibrary) {\n    return false;\n  }',
+    ]);
+  });
+
   test('renderer dimensions are guarded at every Dart boundary', () {
     final renderer = _read('lib/src/core/renderer.dart');
     final bindings = _read('lib/src/ffi/bindings.dart');

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 
 import '../ffi/bindings.dart';
+import '../ffi/library.dart';
 import '../ffi/types.dart';
 import 'buffer.dart';
 import 'color.dart';
@@ -15,6 +16,11 @@ Renderer createRendererForTesting(
   OpenTuiBindings bindings,
   RendererHandle handle,
 ) => Renderer._(bindings, handle, testing: true);
+
+/// Whether [Renderer.create] has a bundled target or a development override.
+/// The native layer checks availability without loading the library.
+@internal
+bool get rendererLibraryIsAvailable => OpenTuiNativeLibrary.isAvailable;
 
 /// Manages frame buffers, terminal rendering, and output flushing.
 class Renderer {

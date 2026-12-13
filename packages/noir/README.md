@@ -395,6 +395,15 @@ package is incomplete or corrupt and the build fails.
 | Linux | `x64`, `arm64` |
 | Windows | `x64`, `arm64` |
 
+On other native targets, such as 32-bit ARM Linux, the build hook skips the
+native asset so a command can still build and print plain output. With
+`OPENTUI_LIBRARY_PATH` unset or empty, `InlineHost.canDrawOn` returns
+`false` there. Attempting native rendering then fails with a missing asset.
+
+A nonempty `OPENTUI_LIBRARY_PATH` tells Noir to use a development library.
+`canDrawOn` checks the terminal without opening that file, so startup can
+still fail if the path is wrong or the library is incompatible.
+
 The bundled macOS x64 and arm64 libraries require macOS 13.0 or later.
 For linked macOS applications, the build hook writes a temporary copy of the
 library to `macos-<arch>/libnoir.dylib` in its shared output directory.

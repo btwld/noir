@@ -23,6 +23,15 @@ application needs before you distribute it.
 | Windows           | x64, arm64    | Desktop terminal applications |
 | Android, iOS, web | —             | Not supported                 |
 
+On native targets without a bundled library, such as 32-bit ARM Linux, the
+build hook skips the native asset. With `OPENTUI_LIBRARY_PATH` unset or
+empty, `InlineHost.canDrawOn` returns `false` there. Use plain output in
+that case. Native rendering would fail because the asset is missing.
+
+A nonempty `OPENTUI_LIBRARY_PATH` overrides the platform check.
+`canDrawOn` still checks the terminal, but only startup tries to load the
+library. An invalid override can therefore fail even after a positive check.
+
 Run the packaged health check on the machine that will run the application:
 
 ```sh

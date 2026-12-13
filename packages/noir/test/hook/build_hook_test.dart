@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:code_assets/code_assets.dart';
 import 'package:crypto/crypto.dart';
+import 'package:hooks/hooks.dart';
 import 'package:test/test.dart';
 
 import '../../hook/build.dart' as hook;
@@ -90,12 +91,252 @@ void main() {
     );
   });
 
+  group('a target Noir ships no library for', () {
+    for (final (os, architecture) in const [
+      (OS.linux, Architecture.arm),
+      (OS.linux, Architecture.ia32),
+      (OS.linux, Architecture.riscv64),
+      (OS.android, Architecture.arm64),
+      (OS.iOS, Architecture.arm64),
+    ]) {
+      for (final linkingEnabled in const [false, true]) {
+        final mode = linkingEnabled ? 'linked' : 'JIT';
+        test('${os.name} ${architecture.name} $mode build registers no code '
+            'asset', () async {
+          await testCodeBuildHook(
+            linkingEnabled: linkingEnabled,
+            targetOS: os,
+            targetArchitecture: architecture,
+            mainMethod: hook.main,
+            check: (input, output) {
+              expect(output.assets.code, isEmpty);
+              // The hook still reads the manifest, so it stays a dependency.
+              expect(output.dependencies, [
+                input.packageRoot.resolve('native_manifest.json'),
+              ]);
+            },
+          );
+        });
+      }
+    }
+
+    test('has no manifest entry', () {
+      final manifest = hook.NativeManifest.fromFile(
+        File('native_manifest.json'),
+      );
+      expect(manifest.entryFor(OS.linux, Architecture.arm), isNull);
+      expect(manifest.entryFor(OS.linux, Architecture.riscv64), isNull);
+      expect(manifest.entryFor(OS.android, Architecture.arm64), isNull);
+    });
+
+    Future<void> runHookIn(Directory packageRoot) => testCodeBuildHook(
+      linkingEnabled: false,
+      targetOS: OS.linux,
+      targetArchitecture: Architecture.arm,
+      mainMethod: (arguments) => build(
+        arguments,
+        (input, output) => hook.buildOpenTuiNativeAsset(
+          BuildInput({
+            ...input.json,
+            // With the trailing separator, so that files resolve inside it.
+            'package_root': packageRoot.uri.toFilePath(),
+          }),
+          output,
+        ),
+      ),
+      check: (input, output) => fail('The hook must not complete.'),
+    );
+
+    test('still fails the build when the manifest is missing', () async {
+      final packageRoot = await _createTempDir('opentui_no_manifest_test_');
+
+      await expectLater(
+        runHookIn(packageRoot),
+        throwsA(
+          isA<hook.NativeAssetBuildException>().having(
+            (error) => error.message,
+            'message',
+            contains(
+              'Missing native manifest: '
+              '${packageRoot.uri.resolve('native_manifest.json').toFilePath()}',
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('still fails the build when the manifest is unreadable', () async {
+      final packageRoot = await _createTempDir('opentui_bad_manifest_test_');
+      File('${packageRoot.path}/native_manifest.json').writeAsStringSync('{');
+
+      await expectLater(runHookIn(packageRoot), throwsFormatException);
+    });
+  });
+
+  test('every manifest entry is a target the hook selects', () {
+    // The hook maps a target to a manifest key itself. An entry it cannot
+    // reach would be skipped as a target with no library.
+    final manifest = hook.NativeManifest.fromFile(File('native_manifest.json'));
+    for (final MapEntry(:key, value: entry) in manifest.assets.entries) {
+      expect(key, '${entry.os}-${entry.arch}');
+      expect(
+        manifest.entryFor(
+          OS.fromString(entry.os),
+          Architecture.fromString(entry.arch),
+        ),
+        same(entry),
+        reason: key,
+      );
+    }
+  });
+
+  group('every supported target registers its verified library', () {
+    for (final (os, osName) in const [
+      (OS.macOS, 'macos'),
+      (OS.linux, 'linux'),
+      (OS.windows, 'windows'),
+    ]) {
+      for (final (architecture, archName) in const [
+        (Architecture.arm64, 'arm64'),
+        (Architecture.x64, 'x64'),
+      ]) {
+        final manifest = hook.NativeManifest.fromFile(
+          File('native_manifest.json'),
+        );
+        final entry = manifest.entryFor(os, architecture)!;
+
+        test('$osName-$archName JIT', () async {
+          await testCodeBuildHook(
+            linkingEnabled: false,
+            targetOS: os,
+            targetArchitecture: architecture,
+            mainMethod: hook.main,
+            check: (input, output) {
+              final library = input.packageRoot.resolve(entry.path);
+              final asset = output.assets.code.single;
+              expect(asset.id, 'package:noir/${hook.openTuiNativeAssetName}');
+              expect(
+                asset.linkMode,
+                isA<DynamicLoadingSystem>().having(
+                  (mode) => mode.uri,
+                  'uri',
+                  library,
+                ),
+              );
+              expect(asset.file, isNull);
+              expect(output.dependencies, [
+                input.packageRoot.resolve('native_manifest.json'),
+                library,
+              ]);
+              expect(
+                '${sha256.convert(File.fromUri(library).readAsBytesSync())}',
+                entry.sha256,
+              );
+            },
+          );
+        });
+
+        test('$osName-$archName linked', () async {
+          await testCodeBuildHook(
+            linkingEnabled: true,
+            targetOS: os,
+            targetArchitecture: architecture,
+            mainMethod: hook.main,
+            check: (input, output) {
+              final library = input.packageRoot.resolve(entry.path);
+              final asset = output.assets.code.single;
+              expect(asset.id, 'package:noir/${hook.openTuiNativeAssetName}');
+              expect(asset.linkMode, isA<DynamicLoadingBundled>());
+              if (os == OS.macOS) {
+                final segments = asset.file!.pathSegments;
+                expect(segments.sublist(segments.length - 2), [
+                  'macos-$archName',
+                  'libnoir.dylib',
+                ]);
+              } else {
+                expect(asset.file, library);
+              }
+              expect(output.dependencies, [
+                input.packageRoot.resolve('native_manifest.json'),
+                library,
+              ]);
+            },
+          );
+        });
+      }
+    }
+  });
+
+  group('a real failure on a supported target still fails the build', () {
+    Future<void> runHook(hook.NativeAssetBuildEnvironment environment) =>
+        testCodeBuildHook(
+          linkingEnabled: false,
+          targetOS: OS.linux,
+          targetArchitecture: Architecture.x64,
+          mainMethod: (arguments) => build(
+            arguments,
+            (input, output) => hook.buildOpenTuiNativeAsset(
+              input,
+              output,
+              environment: environment,
+            ),
+          ),
+          check: (input, output) => fail('The hook must not complete.'),
+        );
+
+    test('a hash mismatch', () async {
+      await expectLater(
+        runHook(const _WrongHashEnvironment()),
+        throwsA(
+          isA<hook.NativeAssetIntegrityException>().having(
+            (error) => error.message,
+            'message',
+            contains('SHA-256 mismatch'),
+          ),
+        ),
+      );
+    });
+
+    test('a missing library', () async {
+      await expectLater(
+        runHook(const _MissingLibraryEnvironment()),
+        throwsA(
+          isA<hook.NativeAssetBuildException>().having(
+            (error) => error.message,
+            'message',
+            contains('No bundled OpenTUI binary for linux-x64'),
+          ),
+        ),
+      );
+    });
+
+    test('a manifest that lost the entry of a supported target', () {
+      final manifest = hook.NativeManifest.fromJson({
+        'schemaVersion': 1,
+        'repository': 'https://github.com/anomalyco/opentui',
+        'tag': 'v0.5.1',
+        'commit': 'ad9a818d7a9d73f3386e92a445d0feb4b395c69e',
+        'assets': <String, Object?>{},
+      });
+      expect(
+        () => manifest.entryFor(OS.linux, Architecture.x64),
+        throwsA(
+          isA<hook.NativeAssetBuildException>().having(
+            (error) => error.message,
+            'message',
+            contains('manifest entry for linux-x64'),
+          ),
+        ),
+      );
+    });
+  });
+
   test('linked macOS apps derive only a bundle output copy', () async {
     final official = File(
       'native/macos/${Architecture.current == Architecture.arm64 ? 'arm64' : 'x64'}/libopentui.dylib',
     );
     final manifest = hook.NativeManifest.fromFile(File('native_manifest.json'));
-    final manifestEntry = manifest.entryFor(OS.macOS, Architecture.current);
+    final manifestEntry = manifest.entryFor(OS.macOS, Architecture.current)!;
     final officialHashBefore = sha256.convert(official.readAsBytesSync());
     expect(officialHashBefore.toString(), manifestEntry.sha256);
 
@@ -357,6 +598,24 @@ void main() {
       ),
     );
   });
+}
+
+/// Reports a hash other than the one the manifest records.
+final class _WrongHashEnvironment extends hook.NativeAssetBuildEnvironment {
+  const _WrongHashEnvironment();
+
+  @override
+  Future<void> verifySha256(Uri uri, String expected) =>
+      super.verifySha256(uri, '0' * 64);
+}
+
+/// Reports that no bundled library is on disk.
+final class _MissingLibraryEnvironment
+    extends hook.NativeAssetBuildEnvironment {
+  const _MissingLibraryEnvironment();
+
+  @override
+  bool fileExists(Uri uri) => false;
 }
 
 const _lcFunctionStarts = 0x26;
