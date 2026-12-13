@@ -342,7 +342,26 @@ void main() {
     });
   });
 
-  group('the announcement gate', () {
+  group('the publication gate', () {
+    test('record checks the uploaded version even if main is ahead', () async {
+      final workspace = _workspace(_fixture()); // noir 0.0.3
+      final uploaded = Version.parse('0.0.2');
+      for (final served in ['0.0.2', '0.0.3']) {
+        expect(
+          await isPublished(
+            'noir',
+            workspace,
+            version: uploaded,
+            lookup: _registry({
+              'noir': [served],
+            }),
+          ),
+          served == '0.0.2',
+          reason: 'pub.dev serves only $served',
+        );
+      }
+    });
+
     test('a version pub.dev serves may be announced', () async {
       expect(
         await isPublished(

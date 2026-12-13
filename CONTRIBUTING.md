@@ -444,8 +444,9 @@ maintainer releases them with **Approve and run** on the pull request. Nothing
 needs pushing to it, and no extra credential exists to leak — the same rule
 that holds those runs is what stops this job from re-triggering itself.
 
-The job first waits until pub.dev serves the new version, because pub.dev
-lags the upload slightly and an early read would record the previous version.
+After an upload, the job waits for pub.dev to serve the version validated
+from the tag. The record is generated on `main`, where the manifest may
+already name the next version.
 If the organization does not let GitHub Actions create pull requests, the job
 still pushes `chore/record-<tag>` and prints a warning with a link to open the
 pull request by hand; the release run stays green.

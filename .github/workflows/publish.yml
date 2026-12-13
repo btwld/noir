@@ -328,13 +328,15 @@ jobs:
 
       # pub.dev serves a version a short while after the upload that created
       # it returns. Recording before then reads the previous version and
-      # proposes a stale record, so wait the way `announce` does.
+      # proposes a stale record. This checkout tracks main, so wait for the
+      # version validated at the tag even if the manifest has advanced.
       - name: Wait for pub.dev to serve the version
         if: needs.publish.result == 'success'
         timeout-minutes: 8
         run: >-
           dart run tool/release.dart published
-          "${{ needs.preflight.outputs.package }}" --timeout 300
+          "${{ needs.preflight.outputs.package }}"
+          "${{ needs.preflight.outputs.version }}" --timeout 300
         working-directory: packages/noir
 
       # Reads pub.dev, never the manifests: a version that a release abandoned
