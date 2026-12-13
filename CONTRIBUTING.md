@@ -348,9 +348,9 @@ runs it on the release pull request.
 
 Every release tag is `<package>-v<version>`:
 
-    noir-v0.0.8
-    noir_driver-v0.0.4
-    noir_signals-v0.0.4
+    noir-v0.0.9
+    noir_driver-v0.0.5
+    noir_signals-v0.0.5
 
 One convention serves three consumers. It is pub.dev's documented
 recommendation for a repository that publishes more than one package, it is
@@ -363,10 +363,10 @@ anything.
 
 Push the tags **one at a time, Noir first**, and wait for each run to finish:
 
-    git tag noir-v0.0.8 && git push origin noir-v0.0.8
+    git tag noir-v0.0.9 && git push origin noir-v0.0.9
     # wait for the run to publish, then:
-    git tag noir_driver-v0.0.4 && git push origin noir_driver-v0.0.4
-    git tag noir_signals-v0.0.4 && git push origin noir_signals-v0.0.4
+    git tag noir_driver-v0.0.5 && git push origin noir_driver-v0.0.5
+    git tag noir_signals-v0.0.5 && git push origin noir_signals-v0.0.5
 
 One at a time for three reasons. GitHub creates no tag events at all when more
 than three tags arrive in one push. `dart pub publish` resolves dependencies

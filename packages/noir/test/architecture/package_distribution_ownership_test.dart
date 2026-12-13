@@ -133,7 +133,7 @@ void main() {
     ).allMatches(changelog).map((match) => match.group(1)).toList();
 
     expect(packageVersion, matches(RegExp(r'^\d+\.\d+\.\d+$')));
-    expect(packageVersion, '0.0.8');
+    expect(packageVersion, '0.0.9');
     expect(changelogVersions, isNotEmpty);
     expect(changelogVersions.first, packageVersion);
     expect(changelogVersions.toSet(), hasLength(changelogVersions.length));
@@ -146,7 +146,23 @@ void main() {
 
   test('current changelog records its release contracts', () {
     final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final currentRelease = _changelogSection(changelog, packageVersion);
+    final release = _normalized(_changelogSection(changelog, packageVersion));
+    for (final contract in const [
+      'bundled native artifacts are unchanged from 0.0.8',
+      '32-bit ARM Linux',
+      '`OPENTUI_LIBRARY_PATH`',
+      '`InlineHost.canDrawOn`',
+      'strikethrough bit (128)',
+      'scan report on stdout',
+      '`noir_driver`',
+    ]) {
+      expect(release, contains(contract), reason: contract);
+    }
+  });
+
+  test('published 0.0.8 changelog retains its release contracts', () {
+    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
+    final currentRelease = _changelogSection(changelog, '0.0.8');
 
     expect(currentRelease, isNotEmpty);
     for (final heading in const ['Added', 'Fixed']) {
