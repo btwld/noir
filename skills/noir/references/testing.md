@@ -57,15 +57,14 @@ Always dispose application handles, focus nodes, editing controllers,
 notifiers, and animation controllers in the same ownership layer that created
 them.
 
-## Drive mode is not a test harness
+## Test the running application
 
-`NOIR_DRIVE=1` mounts any app headlessly and exposes an `ext.noir.driver.*`
-VM-service surface for capturing frames, inspecting the tree, and injecting
-input — the main skill file's "See and drive a running app" section covers it.
-It exists for *looking at and driving* a live app during development. Keep
-automated assertions in ordinary tests against the state owners and seams
-described above: the same frames are reachable in-process, faster, and without
-a VM-service dependency.
+Use the optional `noir_driver` development dependency to launch the app,
+register `driver.quit` with `addTearDown`, send input and check the painted
+result. [Test the tutorial counter](https://btwld.github.io/noir/docs/testing/#drive-the-whole-app)
+for a complete example. Use `captureCells()` for colors, raw attributes,
+wide glyphs and trailing spaces. Check a control's focus through the tree
+or its visible effect. Keep model assertions in the same process as the model.
 
 For `Image`, drive mode deterministically materializes placements as block
 cells, so captures can verify layout, replacement, and resize behavior. It is
@@ -73,18 +72,9 @@ headless and cannot establish whether a real terminal accepts Kitty or Sixel
 escape output; those protocol checks require separately authorized live
 terminal validation.
 
-Driver cell captures include an additive `links` array parallel to every
-captured row. Each entry is either the semantic URL painted in that cell or
-null; native link IDs are deliberately hidden because they are allocation
-details. Clients that only read `text`, colors, attributes, or cursor fields
-remain compatible.
-
-Document selection and OSC52 copying can be tested without a real terminal by
-injecting parsed pointer/key events and a fake `Renderer` implementing
-`ClipboardSupport`. Assert grapheme-safe UTF-16 `SelectedText`, callback order,
-copy success/failure, and that empty-selection Ctrl+C remains unhandled. A
-headless or drive assertion cannot prove that a user's terminal, tmux, or
-Screen accepts OSC52; those are separately authorized live checks.
+A headless capture cannot establish whether a terminal or multiplexer accepts
+OSC52. Check selection state and copy callbacks through application code.
+Only claim protocol support after a separately authorized live check.
 
 ## Framework contributor tests
 

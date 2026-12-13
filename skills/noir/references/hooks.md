@@ -112,8 +112,8 @@ after a failure before rethrowing the first error.
 Format and analyze hook application code. Exercise callback-driven state
 directly where possible. For repository examples, use the existing contributor
 harness named by the repository guide; for package consumers, use only public
-application seams. Inspect a drive-mode capture at 80x24 for visual work—the
-driver runs without a real TTY—and do not treat it as an assertion framework.
+application seams. Inspect a drive-mode capture at 80x24 for visual work.
+See [testing](testing.md) for assertions on the painted result.
 For an interactive hook example, capture the initial frame, send input, capture
 the changed state, resize, and capture again. Confirm the retained hook state
 survives the resize; use `capture --cells` when styles or cursor state matter.

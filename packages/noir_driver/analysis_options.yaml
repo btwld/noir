@@ -13,6 +13,8 @@ analyzer:
     unused_local_variable: warning
   exclude:
     - build/**
+    # A package of its own, resolved in a temporary copy by its test.
+    - test/fixtures/launch_package/**
     - android/**
     - ios/**
     - web/**

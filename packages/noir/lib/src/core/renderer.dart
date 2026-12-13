@@ -17,11 +17,8 @@ Renderer createRendererForTesting(
   RendererHandle handle,
 ) => Renderer._(bindings, handle, testing: true);
 
-/// Whether this process has a native library for [Renderer.create] to use.
-///
-/// False on a platform Noir bundles no library for, where creating a renderer
-/// can only fail. This loads nothing, so it does not show that a library which
-/// exists is compatible with the running system.
+/// Whether [Renderer.create] has a bundled target or a development override.
+/// The native layer checks availability without loading the library.
 @internal
 bool get rendererLibraryIsAvailable => OpenTuiNativeLibrary.isAvailable;
 

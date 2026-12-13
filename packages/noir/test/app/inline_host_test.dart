@@ -1015,6 +1015,20 @@ void main() {
       );
     });
 
+    test('line-through emits strike even when colors are off', () {
+      final session = _Session.start(
+        const Text(
+          'old',
+          style: TextStyle(decoration: TextDecoration.lineThrough),
+        ),
+        columns: 20,
+        colors: false,
+      );
+      addTearDown(session.dispose);
+      session.pump();
+      expect(session.sink.writes.single, '\r\x1b[0;9mold\x1b[0m$_eraseToEnd');
+    });
+
     test('with colors off, keeps attributes and drops every color', () {
       final session = _Session.start(
         const Row(

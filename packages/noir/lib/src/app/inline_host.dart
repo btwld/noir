@@ -156,8 +156,9 @@ final class InlineHost implements Disposable {
   /// as bold and underline still are. That is the behavior the `NO_COLOR`
   /// convention asks for.
   ///
-  /// On a platform Noir bundles no native library for, where [canDrawOn] is
-  /// false, this throws an exception saying that no native asset was found.
+  /// Without a bundled library or a nonempty `OPENTUI_LIBRARY_PATH`, native
+  /// rendering fails with a missing asset. If you set an override, startup
+  /// can still fail when the library cannot be loaded.
   ///
   /// Throws [ArgumentError] when [columns] is missing for a sink that is not
   /// a terminal stream, or when it first reports a width that is not
@@ -181,13 +182,13 @@ final class InlineHost implements Disposable {
 
   /// Whether [sink] is a terminal an inline host can draw on.
   ///
-  /// True for `stdout` or `stderr` attached to a terminal that understands
-  /// escape sequences and reports a width. False for a redirected stream, a
-  /// `dumb` terminal, a terminal with no window size, or any other
-  /// [StringSink]. False as well on a platform Noir bundles no native library
-  /// for, where a host could not render its row. A program normally keeps its
-  /// own plain output for the false case and starts a host only when this is
-  /// true.
+  /// Requires `stdout` or `stderr` attached to a terminal that understands
+  /// escape sequences and reports a width. Use plain output when this returns
+  /// false, including for redirected streams and `dumb` terminals.
+  ///
+  /// On platforms without a bundled library this returns false unless
+  /// `OPENTUI_LIBRARY_PATH` is nonempty. This check never opens the library
+  /// or validates the path.
   ///
   /// `Stdout.supportsAnsiEscapes` is documented as a best-effort check that
   /// does not recognize every terminal, so outside Windows the answer comes

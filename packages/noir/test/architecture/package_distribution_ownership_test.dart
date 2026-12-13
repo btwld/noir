@@ -606,25 +606,27 @@ void main() {
     expect(installStart, greaterThanOrEqualTo(0));
     expect(install, contains('dart pub add noir'));
     expect(install, isNot(contains('dart pub add noir:^')));
-    expect(install, contains('path: ../noir'));
+    expect(install, contains('path: ../noir/packages/noir\n'));
     expect(
       _normalized(install),
       contains('pin an exact commit or release tag'),
     );
     expect(readme, contains('Noir is at an early 0.0.x stage.'));
-    // Four complete, runnable samples: the one-line entry point, the two
-    // Quick Start apps, and the inline-host program. Fragments stay inline
-    // so every block compiles.
+    // The guide links to the runnable progress example instead of maintaining
+    // another implementation of the reporter's error handling.
     expect(
       RegExp(r'^```dart$', multiLine: true).allMatches(readme),
-      hasLength(4),
+      hasLength(3),
     );
     expect(readme, contains('InlineHost.canDrawOn(stderr)'));
+    expect(readme, contains('packages/noir/example/inline_progress.dart'));
     expect(readme, contains('void main() => runTuiApp(const MyApp('));
     expect(readme, contains('TuiApp.exit(context)'));
     expect(quickStart, contains('class HelloApp extends StatelessWidget'));
-    expect(quickStart, contains('class CounterApp extends StatefulWidget'));
-    expect(quickStart, contains('setState(() => _count++)'));
+    expect(
+      quickStart,
+      contains(_read('example/tutorials/first_app/step_01.dart').trim()),
+    );
     for (final staleClaim in <String>[
       'Core-framework 1.0',
       'Phase 9',

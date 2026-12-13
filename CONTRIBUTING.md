@@ -1,8 +1,7 @@
 # Contributing to Noir
 
-Noir welcomes focused bug fixes, tests, documentation, and framework
-improvements. Start with [`AGENTS.md`](AGENTS.md) for architecture and safety
-rules. Open work lives in GitHub issues and pull requests.
+Start with [what belongs in Noir](GOALS.md#what-belongs-in-noir) and
+[`AGENTS.md`](AGENTS.md) for the change workflow and safety rules. Open work lives in GitHub issues and pull requests.
 
 ## Setup
 
@@ -150,8 +149,8 @@ For behavior changes:
 non-terminal testing renderer and publishing `ext.noir.driver.*` over the VM
 service. Nothing in the app changes. `packages/noir_driver/` is the client:
 its `drive` executable launches an app that way and reads commands from its
-own stdin, interactively or from a pipe. Run it from `packages/noir/`, which
-dev-depends on it, or from `packages/noir_driver/`:
+own stdin. Run the following example from `packages/noir/`, where the app
+lives and the driver is a development dependency.
 
     dart run noir_driver:drive example/counter.dart [--size 100x30] [--json]
 
@@ -168,16 +167,9 @@ dev-depends on it, or from `packages/noir_driver/`:
     watch on|off
     quit
 
-Rendered frames and tree output go to stdout while status and errors go to
-stderr. Use Dart 3.11 or later to keep build-hook progress out of scripted
-captures:
-
-    printf 'tree 10\nfind key increment\nclick key increment\ncapture --plain\nquit\n' | \
-      dart run --verbosity=error noir_driver:drive example/counter.dart
-
-On Dart 3.11 or later, pass `--verbosity=error` whenever frames are piped or
-redirected. Dart 3.10 may still write build-hook progress to stdout despite
-this flag, prepending it to the first captured row.
+For a piped capture, follow the
+[driver instructions](packages/noir_driver/README.md#from-the-command-line).
+Dart 3.10 can prefix stdout with build status even with `--verbosity=error`.
 
 `package:noir_driver` exposes the same surface as a Dart client for scripts
 and tests that assert against captures. `tree()` returns structured `DriverNode`
@@ -227,9 +219,8 @@ visible hit-tested cell from the production render-tree path, including
 ScrollBox translation, clipping, Stack occlusion, and custom `RenderObject`
 `HitTestTarget`s that join `HitTestResult.path` without being a `RenderBox`.
 They do not auto-scroll; an offscreen, fully obscured, or non-pointer target
-fails clearly. Neither the CLI nor client is a test harness: they drive a live
-app process instead of mounting widgets, so the four harnesses above remain the
-way to test widget behavior.
+fails clearly. Use the public driver to assert a running application's output.
+The four in-process harnesses above are for framework contributors.
 
 Keys and mouse reports are encoded to escape bytes on the client side and
 injected through the production ANSI parser, so a driven interaction takes the

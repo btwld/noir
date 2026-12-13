@@ -41,12 +41,8 @@ final class OpenTuiNativeLibrary {
   /// Returns ABI-validated native symbols for the bundled asset or dev override.
   static OpenTuiNativeSymbols open() => _symbols;
 
-  /// Whether this process has a native library for [open] to use.
-  ///
-  /// True on a platform Noir bundles a library for, and wherever the
-  /// development override names one. On any other platform every native call
-  /// can only fail. This loads nothing, so it does not show that a library
-  /// which exists is compatible with the running system.
+  /// True for a bundled ABI or any nonempty `OPENTUI_LIBRARY_PATH`.
+  /// Only [open] checks the override path and loads the library.
   static bool get isAvailable => openTuiLibraryIsAvailable(
     abi: Abi.current(),
     overridePath: Platform.environment[_overrideVariable],

@@ -191,8 +191,8 @@ void main() {
 
     expect(italic.hasAttribute(Attr.bold), isTrue);
     expect(italic.hasAttribute(Attr.italic), isTrue);
-    expect(boldStrike.hasAttribute(Attr.bold), isTrue);
-    expect(boldStrike.hasAttribute(Attr.strike), isTrue);
+    // OpenTUI uses bit 6 for hidden text and bit 7 for strikethrough.
+    expect(boldStrike.attributes & 0xff, 129);
   });
 
   test('block renderer receives AST nodes and may delegate or replace', () {

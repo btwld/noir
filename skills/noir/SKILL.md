@@ -50,8 +50,8 @@ almost never need the low-level or FFI import.
 4. **Compose from the shipped catalog.** Prefer an existing widget or example
    pattern. Do not invent Flutter or generic-TUI APIs that Noir does not export.
 5. **Validate at the right layer.** Test state owners and callbacks directly,
-   add a headless lifecycle check when useful, and inspect a drive-mode capture
-   for visual or interactive work.
+   use a headless mount for lifecycle checks, and use `noir_driver` to
+   assert what the running app paints after input.
 
 ## Reference routing
 
@@ -279,67 +279,18 @@ frames, enum-to-class conversions, and the native OpenTUI library.
 
 ## One live row beside program output (inline host)
 
-Use `InlineHost`, not `runTuiApp`, when a command-line program prints its
-result to stdout and only needs to show progress. It mounts a widget as one
-row and redraws it in place on a sink the program chooses, normally stderr:
+Use plain stderr for simple progress. When a live row needs widgets, follow
+the [runnable progress example](https://github.com/btwld/noir/blob/main/packages/noir/example/inline_progress.dart).
+It owns the row, handles progress failures and keeps stdout for the report.
 
-```dart
-final host = InlineHost.canDrawOn(stderr)
-    ? InlineHost.start(
-        sink: stderr,
-        colors: (Platform.environment['NO_COLOR'] ?? '').isEmpty,
-        child: const Row(children: [Spinner(), Text(' Scanning')]),
-      )
-    : null;
-try {
-  await scan();
-  host?.printAbove('Scan finished');
-} finally {
-  host?.dispose();
-}
-```
-
-- Start a host only when `InlineHost.canDrawOn(sink)` is true. It is false for
-  a redirected stream, a `dumb` terminal, a terminal that reports no width,
-  and a platform Noir bundles no native library for; print plain lines there.
-  Pass `columns:` only for a sink that is not `stdout` or `stderr` itself.
-- The host writes only to its sink: nothing reaches stdout, stdin is never
-  read or reconfigured, there is no alternate screen, the cursor stays
-  visible, and no interrupt handler is installed. There is no `TuiApp`, so
-  `TuiApp.of(context)`, key handlers, focus, and pointer input do not apply.
-- The row is one column narrower than the terminal and is laid out again on
-  resize. Give the part that may shrink an `Expanded`, cut text with
-  `maxLines: 1`, `softWrap: false`, and `overflow: TextOverflow.ellipsis`, and
-  use `LayoutBuilder` for a shorter row in a narrow terminal.
-- Leave text in its default color and leave the background unpainted unless
-  color is the point: both then follow the user's terminal theme. Over a
-  painted background the text color is always written, so choose a pair that
-  contrasts. Use opaque colors: a partly transparent background is blended
-  over black, not over the user's terminal, and partly transparent text over
-  the background behind it. `colors: false` writes no color and keeps bold
-  and underline.
-- `host.printAbove(line)` is the only way to write to that stream while the
-  row is live. Use it for finished steps and warnings. It writes the line
-  verbatim, so escape text that comes from outside the program, such as a
-  file name or a tool's message, before passing it, and end a styled line
-  with a reset.
-- If the sink throws, the host stops and the error surfaces once.
-  `host.dispose()` stays safe to call afterwards.
-- Frames run on the isolate that started the host. Do the long work in
-  another isolate, or in `await`ed steps, or the row will not animate.
-- Call `host.dispose()` in a `finally`. It erases the row and releases the
-  timer and resize watcher that otherwise keep the process alive.
-- Call `host.printAbove` and `host.dispose` from the program, or from an
-  animation or ticker callback of the row. From `build`, a `State` lifecycle
-  method, a `LayoutBuilder` builder, layout, or paint, both throw a
-  `StateError` and the host keeps running.
-- A widget driven by caller state listens to a `ValueNotifier` in a
-  `StatefulWidget` and calls `setState`. `example/inline_progress.dart` shows
-  that, a per-step elapsed time from a `Ticker`, and the plain fallback.
-
-A program that depends on Noir is built with `dart build cli`, not
-`dart compile exe`, and ships as the resulting `bundle` directory: see
-*Building an executable* in the package README.
+- Check `InlineHost.canDrawOn(stderr)` before mounting. Use plain lines when
+  it returns false. It does not validate a development override set through
+  `OPENTUI_LIBRARY_PATH`. Respect `NO_COLOR` and allow for narrow terminals.
+- Send finished steps through `printAbove`. Escape untrusted text first.
+  Dispose the host in a `finally` and keep reporting errors separate from
+  scan failures. The host can also write from a timer.
+- See [the package guide](https://github.com/btwld/noir/blob/main/packages/noir/README.md#building-an-executable)
+  for distribution with `dart build cli`.
 
 ## See and drive a running app (drive mode)
 
@@ -388,11 +339,10 @@ a layout box around it. `waitForText` polls painted capture rows; `byText`
 reads `Text`/`RichText` source. CLI tree defaults to depth 2; `find` and
 `click` always use the full tree.
 
-Outside the repo the extension surface still activates. The drive CLI and the
-`NoirDriver` client ship as the published `package:noir_driver`, separate from
-`package:noir`. The surface is development tooling rather than stable API.
-Drive mode is for looking at and driving a live app; automated assertions
-belong in ordinary tests (`references/testing.md`).
+Add `noir_driver` as a development dependency for process-level assertions.
+See [testing](references/testing.md) for choosing the right boundary and the
+[driver guide](https://github.com/btwld/noir/blob/main/packages/noir_driver/README.md#from-the-command-line)
+for unprefixed output on Dart 3.10.
 
 ## Terminal-specific gotchas
 

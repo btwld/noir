@@ -6,8 +6,7 @@ export interface TerminalRun {
   readonly text: string;
   readonly fg?: string;
   readonly bg?: string;
-  /** OpenTUI attribute bits: bold 1, dim 2, italic 4, underline 8, blink 16,
-   *  reverse 32, strikethrough 64. */
+  /** OpenTUI text attributes as recorded by the frame capture. */
   readonly attrs?: number;
 }
 

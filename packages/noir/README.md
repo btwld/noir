@@ -4,7 +4,7 @@
 [Examples](https://btwld.github.io/noir/examples/) ·
 [API reference](https://pub.dev/documentation/noir/latest/)
 
-Build terminal applications in Dart with declarative widgets and stateful
+Build interactive terminal applications in Dart with declarative widgets and stateful
 rebuilds. Noir provides a Flutter-like widget model, cell-based layout, focus,
 keyboard and mouse input, and animation. OpenTUI renders the output through
 bundled native libraries; Noir owns the Dart widget and resource lifecycles.
@@ -37,6 +37,9 @@ updates automatically when documentation changes reach `main`.
 
 - [Build your first app](https://btwld.github.io/noir/docs/getting-started/)
   — a runnable counter, from initial layout to state and user input.
+- [Test the counter](https://btwld.github.io/noir/docs/testing/#drive-the-whole-app)
+  — use the optional `noir_driver` development dependency to send keys and
+  check what the running application paints.
 - [Installation and platform requirements](https://btwld.github.io/noir/docs/installation/)
   — published packages, checkout dependencies, and supported systems.
 
@@ -63,7 +66,7 @@ evaluating an unreleased API, use a path dependency:
 
     dependencies:
       noir:
-        path: ../noir
+        path: ../noir/packages/noir
 
 The [repository](https://github.com/btwld/noir) is public. For a Git
 dependency, pin an exact commit or release tag rather than a moving branch.
@@ -105,7 +108,8 @@ class HelloApp extends StatelessWidget {
 }
 ```
 
-The complete version is available in [the hello example](https://github.com/btwld/noir/blob/main/packages/noir/example/hello.dart).
+Save this as `bin/main.dart` and run `dart run bin/main.dart`.
+See the complete [hello example](https://github.com/btwld/noir/blob/main/packages/noir/example/hello.dart).
 
 Stateful widgets persist a `State` object between supported rebuilds. Call
 `setState` after changing local state:
@@ -125,26 +129,27 @@ class CounterApp extends StatefulWidget {
 class _CounterAppState extends State<CounterApp> {
   int _count = 0;
 
-  void _incrementCounter() => setState(() => _count++);
+  void _increment() => setState(() => _count++);
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Count: $_count'),
-      Button(
-        label: 'Increase',
-        autofocus: true,
-        onPressed: _incrementCounter,
-      ),
-      const Text('Enter, Space, or click to increase. Ctrl+C to quit.'),
-    ],
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(1),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 1,
+      children: [
+        Text('Count: $_count'),
+        Button(autofocus: true, label: '+ Add one', onPressed: _increment),
+      ],
+    ),
   );
 }
 ```
 
-Save either complete example as `bin/main.dart`, then run `dart run bin/main.dart`
-in a terminal. The counter rebuilds its label after keyboard or mouse activation.
+Save this counter as `bin/noir_demo.dart` and run `dart run bin/noir_demo.dart`.
+Press Space to change `Count: 0` to `Count: 1`. The
+[application test](https://btwld.github.io/noir/docs/testing/#drive-the-whole-app)
+uses the same file and key.
 See [the counter example](https://github.com/btwld/noir/blob/main/packages/noir/example/counter.dart)
 for a larger layout and additional shortcuts.
 
@@ -322,82 +327,28 @@ only on Noir's high-level API; `noir` never depends on it.
 
 ## One Live Row Beside a Program's Own Output
 
-`runTuiApp` takes over the screen and the keyboard. A command-line program
-that only shows progress while its result goes to stdout uses `InlineHost`
-instead. It mounts a widget as one row and redraws that row in place on a sink
-you choose, normally stderr:
+For a command that reports a few steps, write plain lines to stderr. Keep
+stdout for the report. If you want a spinner, changing labels and a timer,
+`InlineHost` draws one row of widgets without taking over the screen or keyboard.
 
-```dart
-import 'dart:io';
+Run the [progress example](https://github.com/btwld/noir/blob/main/packages/noir/example/inline_progress.dart)
+from `packages/noir/`.
 
-import 'package:noir/noir.dart';
-
-Future<void> main() async {
-  final host = InlineHost.canDrawOn(stderr)
-      ? InlineHost.start(
-          sink: stderr,
-          child: const Row(children: [Spinner(), Text(' Scanning')]),
-        )
-      : null;
-  final String report;
-  try {
-    report = await scan();
-    host?.printAbove('Scan finished');
-  } finally {
-    host?.dispose();
-  }
-  stdout.writeln(report);
-}
-
-Future<String> scan() => Future<String>.delayed(
-  const Duration(seconds: 2),
-  () => 'Scanned 128 files.',
-);
+```sh
+dart run example/inline_progress.dart
+dart run example/inline_progress.dart 2> progress.log
 ```
 
-- The host writes only to its sink. It never writes to stdout, reads stdin,
-  enters the alternate screen, hides the cursor, or handles an interrupt
-  signal.
-- `InlineHost.canDrawOn` is false for a redirected stream, a `dumb` terminal,
-  and a terminal that reports no width. It is also false on a platform Noir
-  bundles no [native library](#native-libraries) for. Keep your own plain
-  output for those cases: the host has no non-terminal mode.
-- The row is laid out one column narrower than the terminal, so it never
-  wraps, and it is laid out again when the terminal is resized. Content that
-  does not fit is cut by its own layout. Use `Expanded` for the part that may
-  shrink, a `Text` overflow for how it shrinks, and `LayoutBuilder` to show a
-  shorter row below some width. Nothing is drawn in a one-column terminal.
-- A cell with no painted background keeps the terminal's own background, and
-  text in the default color over such a cell keeps the terminal's own text
-  color, so the row reads on a light terminal as well as a dark one. A partly
-  transparent color is blended first: a background over black, as on the full
-  screen, and a text color over the background behind it, or over black where
-  none is painted. Prefer opaque colors here. Pass `colors: false` to write no
-  color at all, which is what `NO_COLOR` asks for.
-- `printAbove` writes a line that stays in scrollback above the row. Send
-  finished steps and warnings through it rather than to the sink directly.
-  The line is written exactly as given, so that it can carry its own styling.
-  Escape any part that comes from outside the program, such as a file name: a
-  carriage return or an escape sequence in it reaches the terminal. End a
-  styled line with a reset, or its style carries into the row.
-- Frames run from timers on the isolate that started the host. Keep that
-  isolate idle: do long work in another isolate or in asynchronous steps.
-- `dispose` erases the row and stops the frame timer and the resize watcher.
-  Until then the host keeps the process alive. It does not throw when the row
-  can no longer be erased, so it is safe in a `finally` block.
-- A widget of the row may call `printAbove` and `dispose` from an animation
-  or ticker callback. While the row is being built, laid out, or painted,
-  which includes `build` and the `State` lifecycle methods, both throw a
-  `StateError` instead and leave the host running.
-- If the sink throws, the host stops for good. It cancels its timer and its
-  resize watcher, does not write to that sink again, and lets the error
-  surface once. `dispose` then does nothing.
-- When a terminal is made narrower it may re-wrap the row already on screen
-  before the next one is drawn, which can leave a fragment on the line above.
+The example checks `InlineHost.canDrawOn(stderr)` and uses plain lines on a
+redirected stream. A failed progress write stops the reporter. The scan
+can still finish, print its result or surface its own error. Dart 3.10 can
+prefix stdout with build-hook status when launching through `dart run`.
+For a distributed command, see [Building an executable](#building-an-executable).
 
-The [inline progress example](https://github.com/btwld/noir/blob/main/packages/noir/example/inline_progress.dart)
-runs a simulated scan in a second isolate and falls back to plain lines when
-stderr is not a terminal.
+Send warnings through `printAbove` while the row is live. Escape untrusted
+text first. Call `dispose` in a `finally` to stop the timer and resize watcher.
+See the [InlineHost API](https://pub.dev/documentation/noir/latest/noir/InlineHost-class.html)
+for width, colors and error behavior.
 
 ## Examples
 
@@ -444,13 +395,14 @@ package is incomplete or corrupt and the build fails.
 | Linux | `x64`, `arm64` |
 | Windows | `x64`, `arm64` |
 
-For any other native target, such as 32-bit ARM or RISC-V Linux, the build
-hook registers no native library and the build continues, so a program that
-depends on Noir still builds there. Noir has no library to render with on
-such a target, so `InlineHost.canDrawOn` is false there and a program that
-checks it keeps its plain output. Any call that does reach the native library,
-such as `InlineHost.start` or `runTuiApp`, throws an exception saying that no
-asset was found.
+On other native targets, such as 32-bit ARM Linux, the build hook skips the
+native asset so a command can still build and print plain output. With
+`OPENTUI_LIBRARY_PATH` unset or empty, `InlineHost.canDrawOn` returns
+`false` there. Attempting native rendering then fails with a missing asset.
+
+A nonempty `OPENTUI_LIBRARY_PATH` tells Noir to use a development library.
+`canDrawOn` checks the terminal without opening that file, so startup can
+still fail if the path is wrong or the library is incompatible.
 
 The bundled macOS x64 and arm64 libraries require macOS 13.0 or later.
 For linked macOS applications, the build hook writes a temporary copy of the
@@ -520,6 +472,10 @@ custom library. It is not a search path and not a remedy for an incomplete or
 corrupt package.
 
 ## Known Limitations
+
+Use `Attr.strike` for strikethrough. The corrected raw cell bit is 128.
+OpenTUI reserves 64 for hidden text. Refresh any stored cell captures that
+used 64 for strikethrough.
 
 - Kitty, Sixel, and OSC52 acceptance depends on the terminal or multiplexer.
   Automated coverage verifies protocol selection, deterministic block fallback,

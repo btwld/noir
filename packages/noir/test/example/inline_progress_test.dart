@@ -10,9 +10,81 @@ import 'package:noir/noir_low_level.dart';
 import 'package:noir/src/app/inline_host.dart';
 import 'package:test/test.dart';
 
-import '../../example/inline_progress.dart';
+import '../../example/inline_progress.dart' hide main;
+import '../../example/inline_progress.dart' as example show main;
 
 void main() {
+  group('reportScan', () {
+    test('unavailable stderr cannot prevent a successful scan', () async {
+      final output = _ReportOutput();
+      addTearDown(output.close);
+      await IOOverrides.runZoned(
+        () => example.main(['1']),
+        stderr: () => throw StateError('no stderr'),
+        stdout: () => output,
+      );
+      expect(output.text.toString(), 'Scan complete: 5 steps.\n');
+    });
+
+    test('a write failure on the report itself still propagates', () async {
+      final error = StateError('report unavailable');
+      final output = _ReportOutput(error);
+      addTearDown(output.close);
+      await expectLater(
+        reportScan(
+          Stream<int?>.fromIterable([0, null]),
+          progress: _ProbeProgress('finished'),
+          output: output,
+        ),
+        throwsA(same(error)),
+      );
+    });
+
+    for (final failure in ['started', 'finished', 'frame', 'close', 'stream']) {
+      test(
+        'a $failure failure leaves the report intact and stops progress',
+        () async {
+          final output = StringBuffer();
+          final done = Completer<void>();
+          final progress = _ProbeProgress(failure);
+          Stream<int?> events() async* {
+            yield 0;
+            if (failure == 'stream') done.completeError(StateError('closed'));
+            await Future<void>.delayed(Duration.zero);
+            for (var i = 1; i < scanSteps.length; i++) {
+              yield i;
+            }
+            yield null;
+          }
+
+          await reportScan(
+            events(),
+            progress: progress,
+            output: output,
+            progressDone: done.future,
+          );
+          expect(output.toString(), 'Scan complete: 5 steps.\n');
+          expect(progress.closes, 1);
+          expect(progress.starts, failure == 'close' ? scanSteps.length : 1);
+        },
+      );
+    }
+
+    test('a cleanup failure cannot replace a scan failure', () async {
+      final output = StringBuffer();
+      final error = StateError('scan failed');
+      await expectLater(
+        reportScan(
+          Stream<int>.error(error),
+          progress: _ProbeProgress('close'),
+          output: output,
+        ),
+        throwsA(same(error)),
+      );
+      expect(output.isEmpty, isTrue);
+    });
+  });
+
   group('ScanRow', () {
     test('shows the spinner, counter, name, and time on the step', () {
       final row = _Row.start(columns: 60);
@@ -170,6 +242,51 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+}
+
+final class _ReportOutput implements Stdout {
+  _ReportOutput([this.error]);
+  final StateError? error;
+  final text = StringBuffer();
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  void writeln([Object? object = '']) {
+    if (error case final failure?) throw failure;
+    text.writeln(object);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ProbeProgress implements ScanProgress {
+  _ProbeProgress(this.failure);
+  final String failure;
+  int starts = 0;
+  int closes = 0;
+
+  @override
+  void started(int index) {
+    starts++;
+    if (failure == 'started') throw StateError('closed');
+    if (failure == 'frame') {
+      scheduleMicrotask(() => throw StateError('frame write failed'));
+    }
+  }
+
+  @override
+  void finished(int index, Duration took) {
+    if (failure == 'finished') throw StateError('closed');
+  }
+
+  @override
+  void close() {
+    closes++;
+    if (failure == 'close') throw StateError('cleanup failed');
+  }
 }
 
 /// [ScanRow] mounted in an inline host that the test paces frame by frame.
