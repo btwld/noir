@@ -82,6 +82,27 @@ void main() {
     });
   });
 
+  test('record waits for the uploaded tag even when main has advanced', () {
+    final job = jobs['record'] as YamlMap;
+    final steps = (job['steps'] as YamlList).cast<YamlMap>();
+    final wait = steps.indexWhere(
+      (step) => step['run'].toString().contains('tool/release.dart published'),
+    );
+    final record = steps.indexWhere(
+      (step) => step['run'] == 'dart run tool/release.dart record',
+    );
+    expect(wait, isNonNegative);
+    expect(record, greaterThan(wait));
+    expect(steps[wait]['if'], "needs.publish.result == 'success'");
+    expect(
+      steps[wait]['run'],
+      contains(
+        r'"${{ needs.preflight.outputs.package }}" '
+        r'"${{ needs.preflight.outputs.version }}"',
+      ),
+    );
+  });
+
   group('a re-pushed tag whose version is already out', () {
     // preflight succeeds and reports nothing to do, so `publish` is skipped —
     // and a skipped `needs` skips its dependents unless a job says otherwise.

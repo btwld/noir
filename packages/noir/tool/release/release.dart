@@ -387,9 +387,10 @@ Duration Function() _startStopwatch() {
   return () => stopwatch.elapsed;
 }
 
-/// Whether pub.dev already serves [name] at the version its manifest names.
+/// Whether pub.dev serves [name] at [version], defaulting to its manifest.
+/// Recording runs on main and passes the version validated at the release tag.
 ///
-/// This is the announcement gate, and it is deliberately not the inverse of
+/// This gate is deliberately not the inverse of
 /// [decidePublish]: that one answers "may this be published", which is false
 /// both when the version is already out and when a dependency is missing.
 /// Announcing needs the narrower fact that the version a release is about to
@@ -398,12 +399,13 @@ Future<bool> isPublished(
   String name,
   List<ReleasePackage> workspace, {
   required RegistryLookup lookup,
+  Version? version,
 }) async {
   final package = workspace.firstWhere(
     (candidate) => candidate.name == name,
     orElse: () => throw ArgumentError('$name is not a workspace member'),
   );
-  return (await lookup(name)).contains(package.version);
+  return (await lookup(name)).contains(version ?? package.version);
 }
 
 /// Rewrites [publicationFile] from what pub.dev actually serves.

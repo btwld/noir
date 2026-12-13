@@ -28,10 +28,9 @@ Usage: dart run tool/release.dart <command> [options]
                          Waits up to --timeout for a dependency that a just
                          finished publish has not surfaced yet.
 
-  published <package>    Succeed only when pub.dev already serves the version
-                         this package's manifest names. The gate a GitHub
-                         release passes before it announces anything. Waits up
-                         to --timeout for an upload that has not surfaced yet.
+  published <package> [version]
+                         Wait up to --timeout for pub.dev to serve the given
+                         version. Defaults to the package's manifest version.
 
   record                 Rewrite publication.json from what pub.dev serves.
                          Run only after a publication is confirmed; the
@@ -50,7 +49,7 @@ Future<void> main(List<String> args) async {
     )
     ..addOption(
       'timeout',
-      help: 'Seconds preflight waits for a dependency to appear on pub.dev.',
+      help: 'Seconds to wait for a version to appear on pub.dev.',
       defaultsTo: '0',
     );
 
@@ -81,13 +80,26 @@ Future<void> main(List<String> args) async {
       }
       _resolveTag(root, rest.single);
     case 'published':
-      if (rest.length != 1) {
-        _fail('published takes exactly one package name.', parser);
+      if (rest.isEmpty || rest.length > 2) {
+        _fail(
+          'published takes a package name and an optional version.',
+          parser,
+        );
         return;
+      }
+      Version? version;
+      if (rest.length == 2) {
+        try {
+          version = Version.parse(rest.last);
+        } on FormatException catch (error) {
+          _fail(error.message, parser);
+          return;
+        }
       }
       await _published(
         root,
-        rest.single,
+        rest.first,
+        version: version,
         timeout: Duration(seconds: int.parse(options['timeout'] as String)),
       );
     case 'record':
@@ -210,31 +222,34 @@ Future<void> _published(
   io.Directory root,
   String name, {
   required Duration timeout,
+  Version? version,
 }) async {
   final workspace = loadWorkspace(root);
-  if (!workspace.any((candidate) => candidate.name == name)) {
+  final package = workspace.where((p) => p.name == name).firstOrNull;
+  if (package == null) {
     io.stderr.writeln('error: $name is not a workspace member.');
     io.exitCode = 1;
     return;
   }
-  final package = workspace.firstWhere((candidate) => candidate.name == name);
+  final target = version ?? package.version;
   final published = await untilSettled(
-    () => isPublished(name, workspace, lookup: fetchPublishedVersions),
+    () => isPublished(
+      name,
+      workspace,
+      version: target,
+      lookup: fetchPublishedVersions,
+    ),
     settled: (candidate) => candidate,
     timeout: timeout,
-    onWait: () => io.stdout.writeln(
-      'waiting for $name ${package.version} to appear on pub.dev …',
-    ),
+    onWait: () =>
+        io.stdout.writeln('waiting for $name $target to appear on pub.dev …'),
   );
   if (!published) {
-    io.stderr.writeln(
-      'error: pub.dev does not serve $name ${package.version}. A release '
-      'must not announce a version nobody can install.',
-    );
+    io.stderr.writeln('error: pub.dev does not serve $name $target.');
     io.exitCode = 1;
     return;
   }
-  io.stdout.writeln('pub.dev serves $name ${package.version}.');
+  io.stdout.writeln('pub.dev serves $name $target.');
 }
 
 Future<void> _record(io.Directory root) async {
