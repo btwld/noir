@@ -20,18 +20,18 @@ export const availability: {
   noir: {
     name: 'noir',
     manifest: '0.0.9',
-    published: '0.0.8',
+    published: '0.0.9',
     isPublished: true,
     installCommand: 'dart pub add noir',
-    label: 'Published version · 0.0.8',
+    label: 'Published version · 0.0.9',
   },
   driver: {
     name: 'noir_driver',
     manifest: '0.0.5',
-    published: '0.0.4',
+    published: '0.0.5',
     isPublished: true,
     installCommand: 'dart pub add --dev noir_driver',
-    label: 'Published version · 0.0.4',
+    label: 'Published version · 0.0.5',
   },
   companion: {
     name: 'noir_signals',
