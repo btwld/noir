@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.5
+
+### Changed
+
+- Requires `noir: ^0.0.9` to match the framework used to test the companion.
+  The public hooks API is unchanged.
+
 ## 0.0.4
 
 Pairs this companion with Noir 0.0.8. The public hook surface is unchanged

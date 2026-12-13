@@ -35,7 +35,7 @@ Use `captureCells()` for color, attributes and trailing spaces. A normal
 
 ## Starting without a build step
 
-The `build` option is available in source after `noir_driver` 0.0.4.
+The `build` option requires `noir_driver` 0.0.5 or later.
 Keep the default for the tutorial and for normal application testing.
 
 `launch` starts the app with `dart run`, which runs the app's build hooks

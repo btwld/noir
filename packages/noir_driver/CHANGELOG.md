@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.5
+
+### Added
+
+- `NoirDriver.launch` accepts `build: false` to reuse an existing native
+  asset mapping. This avoids replacing a loaded library on Windows with
+  Dart before 3.14. Keep the default when another run can replace the
+  mapping or remove its files.
+- The README shows how to capture strict JSON without Dart 3.10 build-hook
+  messages on stdout.
+
+### Changed
+
+- Requires `noir: ^0.0.9`.
+
 ## 0.0.4
 
 Pairs this client with Noir 0.0.8. The driver API is unchanged from 0.0.3.

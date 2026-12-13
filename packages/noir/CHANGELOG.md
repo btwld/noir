@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.0.9
+
+Commands can keep plain output on native targets without a bundled library.
+The native ABI and bundled native artifacts are unchanged from 0.0.8.
+
+### Fixed
+
+- On targets such as 32-bit ARM Linux, the build hook skips the missing
+  asset. Without a nonempty `OPENTUI_LIBRARY_PATH`, `InlineHost.canDrawOn`
+  returns `false` there. A development override still needs to load before
+  Noir can render. Supported targets still require a verified library.
+- Strikethrough now sets the OpenTUI strikethrough bit (128). If you store
+  raw cell captures, refresh those that used bit 64 for strikethrough.
+  OpenTUI reserves that bit for hidden text.
+- The inline progress example keeps the scan report on stdout even when
+  progress output fails.
+
+### Documentation
+
+- The first-app tutorial now drives the same counter from a test using
+  `noir_driver` and checks the text painted after a key press.
+
 ## 0.0.8
 
 Adds `InlineHost`, which shows one live row of Noir widgets beside a
