@@ -8,6 +8,8 @@ import '../core/color.dart';
 import '../core/grapheme_metrics.dart';
 import '../core/input.dart';
 import '../core/terminal_style.dart';
+import '../foundation/change_notifier.dart'
+    show validateChangeNotifierNotDisposed;
 import '../foundation/disposable.dart';
 import '../foundation/selected_text.dart';
 import '../foundation/text_selection.dart';
@@ -605,6 +607,14 @@ final class _DiffViewState extends State<DiffView>
   @override
   void didUpdateWidget(DiffView oldWidget) {
     _validateSplitColumnWidth(widget.splitColumnWidth);
+    // A caller controller the view would adopt must still be live: rejected
+    // here, before the focus node or anything else changes, the update
+    // leaves the view on the controller it scrolls with.
+    final adopted = widget.scrollController;
+    if (adopted != null &&
+        !identical(adopted, _ownsScrollController ? null : _scrollController)) {
+      validateChangeNotifierNotDisposed(adopted, name: 'scrollController');
+    }
     super.didUpdateWidget(oldWidget);
     syncFocusNode();
     if ((widget.rowBuilder == null) != (oldWidget.rowBuilder == null)) {
@@ -701,14 +711,17 @@ final class _DiffViewState extends State<DiffView>
 
   /// Scrolls with [controller], which this state disposes later when
   /// [owned]. The controller it replaces is left to the caller.
+  ///
+  /// [controller] is listened to first, so one that cannot be, such as a
+  /// disposed one, leaves the view on its current controller.
   void _swapScrollController(
     ScrollController controller, {
     required bool owned,
   }) {
+    controller.addListener(_handleScrollMetricsChanged);
     _scrollController.removeListener(_handleScrollMetricsChanged);
     _scrollController = controller;
     _ownsScrollController = owned;
-    controller.addListener(_handleScrollMetricsChanged);
   }
 
   void _retainFocusAcrossRendererChange() {
