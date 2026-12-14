@@ -104,9 +104,10 @@ TuiBinding createInlineTuiBinding({
   required Renderer renderer,
   required void Function() beginFrame,
   required void Function(Buffer? painted) endFrame,
+  int height = 1,
 }) => TuiBinding._(
   width: width,
-  height: 1,
+  height: height,
   headless: true,
   renderer: renderer,
   beginFrame: beginFrame,

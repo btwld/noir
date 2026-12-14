@@ -1,0 +1,1540 @@
+/// Interactive questions between lines of ordinary command-line output.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' as io;
+
+import 'package:meta/meta.dart';
+
+import '../core/ansi_row.dart';
+import '../core/buffer.dart';
+import '../core/color.dart';
+import '../core/input.dart';
+import '../core/renderer.dart';
+import '../core/stdin_input_driver.dart';
+import '../foundation/change_notifier.dart';
+import '../foundation/first_error.dart';
+import '../foundation/text_editing_controller.dart';
+import '../framework/build_context.dart';
+import '../framework/widget.dart';
+import '../painting/text_layout.dart';
+import '../painting/text_span.dart';
+import '../painting/text_style.dart';
+import '../rendering/flex.dart';
+import '../widgets/flexible.dart';
+import '../widgets/row_column.dart';
+import '../widgets/sized_box.dart';
+import '../widgets/text.dart';
+import '../widgets/text_input.dart';
+import '../widgets/theme.dart';
+import 'inline_host.dart';
+import 'tui_binding.dart';
+
+/// How a question asked by a [PromptSession] ended.
+///
+/// Switch over the three cases:
+///
+/// ```dart
+/// switch (await prompts.confirm('Deploy now?', initialValue: false)) {
+///   case PromptAnswered(value: true):
+///     deploy();
+///   case PromptAnswered(value: false):
+///     stderr.writeln('Skipped.');
+///   case PromptCancelled(reason: PromptCancelReason.interrupt):
+///     exitCode = 130;
+///   case PromptCancelled() || PromptUnavailable():
+///     exitCode = 1;
+/// }
+/// ```
+@immutable
+sealed class PromptResult<T> {
+  const PromptResult._();
+}
+
+/// The user answered the question with [value].
+@immutable
+final class PromptAnswered<T> extends PromptResult<T> {
+  /// Records the answer [value].
+  const PromptAnswered(this.value) : super._();
+
+  /// The answer.
+  final T value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PromptAnswered<T> && other.value == value;
+
+  @override
+  int get hashCode => Object.hash(PromptAnswered, value);
+
+  @override
+  String toString() => 'PromptAnswered($value)';
+}
+
+/// Why the user left a question without answering it.
+enum PromptCancelReason {
+  /// The user pressed Escape.
+  escape,
+
+  /// The user pressed Ctrl+C.
+  ///
+  /// The session does not end the program: the application decides what an
+  /// interrupt means. Exit code 130 is the convention for a program that
+  /// stops because of one.
+  interrupt,
+
+  /// The input ended, as when the terminal closed.
+  endOfInput,
+}
+
+/// The user left the question without answering it, for [reason].
+@immutable
+final class PromptCancelled<T> extends PromptResult<T> {
+  /// Records a question left for [reason].
+  const PromptCancelled(this.reason) : super._();
+
+  /// Why the question ended without an answer.
+  final PromptCancelReason reason;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PromptCancelled<T> && other.reason == reason;
+
+  @override
+  int get hashCode => Object.hash(PromptCancelled, reason);
+
+  @override
+  String toString() => 'PromptCancelled(${reason.name})';
+}
+
+/// The question was never asked, for the [reason] given.
+///
+/// A session asks nothing when there is no terminal to ask on: standard
+/// input or the output is redirected, or the terminal cannot move its
+/// cursor. Fall back to a flag, an environment variable, or a default.
+@immutable
+final class PromptUnavailable<T> extends PromptResult<T> {
+  /// Records a question that could not be asked, for [reason].
+  const PromptUnavailable(this.reason) : super._();
+
+  /// A sentence that says why the question could not be asked.
+  final String reason;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PromptUnavailable<T> && other.reason == reason;
+
+  @override
+  int get hashCode => Object.hash(PromptUnavailable, reason);
+
+  @override
+  String toString() => 'PromptUnavailable($reason)';
+}
+
+/// One choice that [PromptSession.select] offers.
+@immutable
+final class PromptOption<T> {
+  /// Offers [value] under [label], with an optional one-line [hint].
+  const PromptOption({required this.value, required this.label, this.hint});
+
+  /// What [PromptSession.select] answers when this option is chosen.
+  final T value;
+
+  /// The text the option is shown with.
+  final String label;
+
+  /// Muted text shown after the [label] while the option is highlighted.
+  final String? hint;
+}
+
+/// Asks questions on the terminal, one at a time, between lines of ordinary
+/// output.
+///
+/// A command-line program that needs a decision mid-run — a name for a new
+/// project, which template to use, whether to overwrite a file — asks it
+/// here, and goes on printing afterwards. Each question takes a few rows
+/// below the cursor while it is open. Once it is answered, those rows are
+/// replaced by a one-line receipt, so the scrollback keeps a compact record
+/// of the choices that were made.
+///
+/// ```dart
+/// final prompts = PromptSession();
+/// try {
+///   final name = await prompts.text('Project name', placeholder: 'my_app');
+///   if (name case PromptAnswered(:final value)) createProject(value);
+/// } finally {
+///   await prompts.close();
+/// }
+/// ```
+///
+/// A question starts at the beginning of the line the cursor is on, so end
+/// any partial line of output before asking.
+///
+/// Questions draw on [output] — standard error unless another terminal
+/// stream is given — and read keys from standard input. The session never
+/// writes to standard output, never enters the alternate screen, and never
+/// enables mouse reporting, so the program's own output stays where it is.
+///
+/// A question needs a terminal on both ends. When standard input or the
+/// output is not a terminal, every question returns [PromptUnavailable] at
+/// once and standard input is never read, so a pipe given to the program
+/// stays the program's to read. [isInteractive] tells which case applies
+/// before anything is asked.
+///
+/// ## Keys
+///
+/// Every question takes Enter to answer, Escape to cancel, and Ctrl+C to
+/// interrupt. A cancelled or interrupted question returns [PromptCancelled];
+/// the session never ends the program itself. [confirm] takes `y` and `n`,
+/// and the arrow keys or Tab to move between Yes and No. [select] takes the
+/// up and down arrows, `k` and `j`, Home, End, Page Up and Page Down. [text]
+/// edits one line: the arrow keys, Home and End move, Backspace and Delete
+/// erase, and a paste is inserted as typed text.
+///
+/// ## Accessible mode
+///
+/// With `accessible: true` the session asks in plain lines instead: a
+/// question is printed, the answer is typed on a line of its own with the
+/// terminal's usual line editing, and nothing is redrawn or colored. It
+/// suits screen readers and terminals that cannot move the cursor. Escape
+/// has no meaning there; Ctrl+C still interrupts.
+///
+/// ## Terminal state
+///
+/// While a question is open the session turns off echo and line buffering,
+/// enables bracketed paste and, outside a text question, hides the cursor.
+/// It restores all of them when the question ends, however it ends:
+/// answered, cancelled, interrupted, at the end of input, or because
+/// reading, drawing, or starting the question failed. Between questions
+/// the terminal is left as the program found it, so Ctrl+C keeps its usual
+/// meaning there.
+///
+/// Standard input can be listened to only once in a Dart program. The
+/// session listens on its first question and holds that one subscription
+/// until [close], pausing it between questions. Close the session when the
+/// last question is answered: an open session keeps the program running.
+/// Closing it ends standard input for the rest of the program, so finish
+/// asking before starting anything else that reads keys.
+final class PromptSession {
+  /// Opens a session that asks on [output], which defaults to standard
+  /// error.
+  ///
+  /// Nothing is read or written until the first question. With
+  /// [accessible] true, questions are asked in plain lines, as the class
+  /// documentation describes. With [colors] false no color is written, the
+  /// behavior the `NO_COLOR` convention asks for; the symbols that mark a
+  /// question's state are still shown.
+  factory PromptSession({
+    io.Stdout? output,
+    bool accessible = false,
+    bool colors = true,
+  }) {
+    final sink = output ?? io.stderr;
+    const input = processStdin;
+    final unavailable = _unavailableReason(input, sink, accessible: accessible);
+    return PromptSession._(
+      output: sink,
+      input: input,
+      unavailable: unavailable,
+      accessible: accessible,
+      colors: colors,
+      columns: () => sink.terminalColumns,
+      lines: () => sink.terminalLines,
+      resizes: _terminalResizes,
+      interrupts: () => io.ProcessSignal.sigint.watch().map((_) {}),
+    );
+  }
+
+  PromptSession._({
+    required StringSink output,
+    required StdinInputSource input,
+    required String? unavailable,
+    required bool accessible,
+    required bool colors,
+    required int Function() columns,
+    required int Function() lines,
+    required Stream<void> Function() resizes,
+    required Stream<void> Function() interrupts,
+  }) : _output = output,
+       _unavailable = unavailable,
+       _accessible = accessible,
+       _colors = colors,
+       _readColumns = columns,
+       _readLines = lines,
+       _resizes = resizes,
+       _interrupts = interrupts,
+       _input = _SessionInput(input);
+
+  final StringSink _output;
+  final String? _unavailable;
+  final bool _accessible;
+  final bool _colors;
+  final int Function() _readColumns;
+  final int Function() _readLines;
+  final Stream<void> Function() _resizes;
+  final Stream<void> Function() _interrupts;
+  final _SessionInput _input;
+
+  _OpenQuestion<Object?>? _active;
+  bool _closed = false;
+
+  /// Whether questions are asked, rather than answered at once with
+  /// [PromptUnavailable].
+  ///
+  /// False when standard input or the output is not a terminal, when an
+  /// interactive session's terminal cannot move the cursor, after the input
+  /// has ended, and after [close].
+  bool get isInteractive => _unavailable == null && !_input.ended && !_closed;
+
+  /// Asks a yes-or-no question.
+  ///
+  /// [initialValue] is the answer that is highlighted first, and so the one
+  /// Enter gives when the user changes nothing. It has no default: decide
+  /// which answer is the safe one for each question.
+  ///
+  /// Throws [StateError] while another question of this session is open,
+  /// and after [close].
+  Future<PromptResult<bool>> confirm(
+    String message, {
+    required bool initialValue,
+  }) => _ask(
+    () => _accessible
+        ? _PlainConfirm(message, initialValue)
+        : _ConfirmQuestion(message, initialValue),
+  );
+
+  /// Asks the user to choose one of [options].
+  ///
+  /// [initialIndex] is the option highlighted first. At most [maxVisible]
+  /// options are shown at once, fewer on a short terminal, and the window
+  /// scrolls to keep the highlighted option in view.
+  ///
+  /// Throws [ArgumentError] when [options] is empty, [initialIndex] is not
+  /// one of its indices, or [maxVisible] is less than one. Throws
+  /// [StateError] while another question of this session is open, and after
+  /// [close].
+  Future<PromptResult<T>> select<T>(
+    String message, {
+    required List<PromptOption<T>> options,
+    int initialIndex = 0,
+    int maxVisible = 7,
+  }) {
+    if (options.isEmpty) {
+      throw ArgumentError.value(options, 'options', 'must not be empty');
+    }
+    if (initialIndex < 0 || initialIndex >= options.length) {
+      throw ArgumentError.value(
+        initialIndex,
+        'initialIndex',
+        'must be an index of options',
+      );
+    }
+    if (maxVisible < 1) {
+      throw ArgumentError.value(maxVisible, 'maxVisible', 'must be positive');
+    }
+    final snapshot = List<PromptOption<T>>.unmodifiable(options);
+    return _ask(
+      () => _accessible
+          ? _PlainSelect<T>(message, snapshot, initialIndex)
+          : _SelectQuestion<T>(
+              message,
+              snapshot,
+              initialIndex,
+              maxVisible,
+              _readLines,
+            ),
+    );
+  }
+
+  /// Asks for one line of text.
+  ///
+  /// The field starts with [initialValue], and shows [placeholder] while it
+  /// is empty. On Enter, [validator] receives the text and returns a message
+  /// that says what is wrong with it, or null to accept it. A rejected text
+  /// stays in the field with the message below it, so the user can correct
+  /// it.
+  ///
+  /// With [sensitive] true, each typed character is shown as a bullet, and
+  /// the receipt left behind says the answer is hidden instead of showing
+  /// it.
+  ///
+  /// Throws [StateError] while another question of this session is open,
+  /// and after [close].
+  Future<PromptResult<String>> text(
+    String message, {
+    String initialValue = '',
+    String? placeholder,
+    String? Function(String value)? validator,
+    bool sensitive = false,
+  }) => _ask(
+    () => _accessible
+        ? _PlainText(message, initialValue, validator, sensitive: sensitive)
+        : _TextQuestion(
+            message,
+            initialValue,
+            placeholder,
+            validator,
+            sensitive: sensitive,
+          ),
+  );
+
+  /// Ends the session and stops reading standard input.
+  ///
+  /// An open question ends with [PromptUnavailable], and its rows are
+  /// erased. Later questions throw [StateError]. A second call does nothing.
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _active?.abandon('The prompt session was closed.');
+    await _input.close();
+  }
+
+  /// Opens the question [create] makes: a [_PlainQuestion] or an
+  /// [_InteractiveQuestion] answered with a [T].
+  Future<PromptResult<T>> _ask<T>(Object Function() create) {
+    if (_closed) {
+      throw StateError('PromptSession is closed.');
+    }
+    if (_active != null) {
+      throw StateError(
+        'Another question of this PromptSession is still open. Await its '
+        'answer before asking the next one.',
+      );
+    }
+    final unavailable = _unavailable;
+    if (unavailable != null) {
+      return Future.value(PromptUnavailable<T>(unavailable));
+    }
+    if (_input.ended) {
+      return Future.value(
+        PromptUnavailable<T>('The input ended before this question.'),
+      );
+    }
+    final question = create();
+    final open = switch (question) {
+      _PlainQuestion<T>() => _PlainOpenQuestion<T>(this, question),
+      _InteractiveQuestion<T>() => _InteractiveOpenQuestion<T>(this, question),
+      _ => throw StateError('Unknown question $question'),
+    };
+    _active = open;
+    try {
+      open.start();
+    } on Object catch (error, stackTrace) {
+      open.fail(error, stackTrace);
+    }
+    return open.result;
+  }
+
+  void _release(_OpenQuestion<Object?> question) {
+    if (identical(_active, question)) _active = null;
+  }
+}
+
+String? _unavailableReason(
+  StdinInputSource input,
+  io.Stdout output, {
+  required bool accessible,
+}) {
+  if (!input.hasTerminal) {
+    return 'Standard input is not a terminal.';
+  }
+  if (!output.hasTerminal) {
+    return 'The prompt output is not a terminal.';
+  }
+  if (accessible) return null;
+  if (!InlineHost.canDrawOn(output)) {
+    return 'The terminal cannot redraw a question in place. Use accessible '
+        'mode to ask in plain lines.';
+  }
+  return null;
+}
+
+/// Opens a session over injected terminal seams.
+///
+/// [input] stands in for standard input and [output] for the terminal the
+/// questions are drawn on. [unavailable], when given, is the reason every
+/// question returns [PromptUnavailable].
+@internal
+@visibleForTesting
+PromptSession createPromptSessionForTesting({
+  required StringSink output,
+  required StdinInputSource input,
+  required int Function() columns,
+  int Function()? lines,
+  Stream<void> Function()? resizes,
+  Stream<void> Function()? interrupts,
+  String? unavailable,
+  bool accessible = false,
+  bool colors = true,
+}) => PromptSession._(
+  output: output,
+  input: input,
+  unavailable: unavailable,
+  accessible: accessible,
+  colors: colors,
+  columns: columns,
+  lines: lines ?? () => 24,
+  resizes: resizes ?? () => const Stream<void>.empty(),
+  interrupts: interrupts ?? () => const Stream<void>.empty(),
+);
+
+/// The one subscription to standard input a session holds, shared by every
+/// question it asks.
+///
+/// A question listens through [listen] and cancels when it ends; the
+/// subscription to the real input is made on the first listen, paused while
+/// nobody listens, and cancelled by [close].
+final class _SessionInput implements StdinInputSource {
+  _SessionInput(this._source);
+
+  final StdinInputSource _source;
+  // Held across questions and cancelled in close.
+  // ignore: cancel_subscriptions
+  StreamSubscription<List<int>>? _subscription;
+  late final StreamController<List<int>> _bytes =
+      StreamController<List<int>>.broadcast(
+        sync: true,
+        onListen: _resume,
+        onCancel: _pause,
+      );
+  bool _paused = false;
+  bool _closed = false;
+
+  /// Called once when the input ends or fails to be read.
+  void Function(Object? error, StackTrace? stackTrace)? onEnd;
+
+  /// Whether the input has ended; nothing more will be read from it.
+  bool ended = false;
+
+  @override
+  bool get hasTerminal => _source.hasTerminal;
+
+  @override
+  bool get lineMode => _source.lineMode;
+
+  @override
+  set lineMode(bool value) => _source.lineMode = value;
+
+  @override
+  bool get echoMode => _source.echoMode;
+
+  @override
+  set echoMode(bool value) => _source.echoMode = value;
+
+  @override
+  StreamSubscription<List<int>> listen(void Function(List<int>) onData) =>
+      _bytes.stream.listen(onData);
+
+  void _resume() {
+    if (_closed || ended) return;
+    final subscription = _subscription;
+    if (subscription == null) {
+      _subscription = _source.listen(_bytes.add)
+        ..onDone(() => _end(null, null))
+        ..onError(_end);
+    } else if (_paused) {
+      _paused = false;
+      subscription.resume();
+    }
+  }
+
+  void _pause() {
+    final subscription = _subscription;
+    if (subscription == null || _paused || ended) return;
+    _paused = true;
+    subscription.pause();
+  }
+
+  void _end(Object? error, StackTrace? stackTrace) {
+    if (ended) return;
+    ended = true;
+    final subscription = _subscription;
+    _subscription = null;
+    if (error != null) {
+      // A read error leaves the stream open; nothing more is wanted from it.
+      subscription?.cancel().ignore();
+    }
+    onEnd?.call(error, stackTrace);
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    final subscription = _subscription;
+    _subscription = null;
+    await subscription?.cancel();
+    await _bytes.close();
+  }
+}
+
+Stream<void> _terminalResizes() => io.Platform.isWindows
+    ? Stream<void>.periodic(const Duration(milliseconds: 100))
+    : io.ProcessSignal.sigwinch.watch().map((_) {});
+
+// ---------------------------------------------------------------------------
+// Open questions: the lifecycle shared by both modes.
+// ---------------------------------------------------------------------------
+
+abstract base class _OpenQuestion<T> {
+  _OpenQuestion(this.session);
+
+  final PromptSession session;
+  final Completer<PromptResult<T>> _completer = Completer<PromptResult<T>>();
+  // Cancelled when the question releases the terminal.
+  // ignore: cancel_subscriptions
+  StreamSubscription<void>? _interrupts;
+  bool _done = false;
+
+  Future<PromptResult<T>> get result => _completer.future;
+
+  /// Acquires the terminal and shows the question. A failure here is passed
+  /// to [fail], which releases whatever was acquired.
+  void start() {
+    session._input.onEnd = _handleInputEnd;
+    _interrupts = session._interrupts().listen(
+      (_) => finish(PromptCancelled<T>(PromptCancelReason.interrupt)),
+      onError: (Object _) {},
+    );
+  }
+
+  /// Releases everything the question holds and writes [receipt] in place
+  /// of its rows. Every step is attempted; the first failure is returned.
+  FirstErrorRecorder release({required String? receipt});
+
+  /// Ends the question with [outcome], once.
+  void finish(PromptResult<T> outcome) {
+    if (_done) return;
+    _done = true;
+    final failures = _releaseAll(receipt: receiptFor(outcome));
+    try {
+      failures.rethrowFirst();
+    } on Object catch (error, stackTrace) {
+      _completer.completeError(error, stackTrace);
+      return;
+    }
+    _completer.complete(outcome);
+  }
+
+  /// Ends the question with [error], once, after releasing the terminal.
+  void fail(Object error, StackTrace stackTrace) {
+    if (_done) return;
+    _done = true;
+    _releaseAll(receipt: null);
+    _completer.completeError(error, stackTrace);
+  }
+
+  /// Ends the question for [PromptSession.close], erasing its rows, with
+  /// [PromptUnavailable] for [reason].
+  void abandon(String reason) {
+    if (_done) return;
+    _done = true;
+    _releaseAll(receipt: null);
+    _completer.complete(PromptUnavailable<T>(reason));
+  }
+
+  FirstErrorRecorder _releaseAll({required String? receipt}) {
+    session._release(this);
+    if (identical(session._input.onEnd, _handleInputEnd)) {
+      session._input.onEnd = null;
+    }
+    final interrupts = _interrupts;
+    _interrupts = null;
+    final failures = release(receipt: receipt)
+      ..attempt(() => interrupts?.cancel().ignore());
+    return failures;
+  }
+
+  void _handleInputEnd(Object? error, StackTrace? stackTrace) {
+    if (error != null) {
+      fail(error, stackTrace ?? StackTrace.empty);
+    } else {
+      finish(PromptCancelled<T>(PromptCancelReason.endOfInput));
+    }
+  }
+
+  /// The line left in the scrollback for [outcome].
+  String receiptFor(PromptResult<T> outcome);
+}
+
+// ---------------------------------------------------------------------------
+// Interactive questions.
+// ---------------------------------------------------------------------------
+
+const _eraseToEnd = '\x1b[K';
+const _eraseBelow = '\x1b[J';
+const _hideCursor = '\x1b[?25l';
+const _showCursor = '\x1b[?25h';
+const _pasteOn = '\x1b[?2004h';
+const _pasteOff = '\x1b[?2004l';
+
+const ThemeData _palette = ThemeData.dark;
+
+/// What a question shows and how it reacts to keys, apart from the keys every
+/// question shares.
+abstract base class _InteractiveQuestion<T> extends ChangeNotifier {
+  _InteractiveQuestion(this.message);
+
+  /// The question, shown on its first row.
+  final String message;
+
+  /// Rows the question takes now, for a terminal [lines] tall.
+  int get rows;
+
+  /// Whether the question shows a text cursor.
+  bool get editsText => false;
+
+  /// Whether the question shows a validation message.
+  bool get rejected => false;
+
+  /// The answer Enter gives, or null when Enter rejects the current input.
+  PromptAnswered<T>? submit();
+
+  /// Handles a key no question shares. Returns the answer it gives, if any.
+  PromptAnswered<T>? handleKey(KeyEvent event) => null;
+
+  /// Takes pasted [text]. Only a text question has a use for it.
+  void paste(String text) {}
+
+  /// The answer as the receipt shows it.
+  String describe(T value);
+
+  Widget build(BuildContext context);
+}
+
+final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
+  _InteractiveOpenQuestion(super.session, this.question);
+
+  final _InteractiveQuestion<T> question;
+  Renderer? _renderer;
+  TuiBinding? _binding;
+  StdinInputDriver? _driver;
+  // Cancelled when the question releases the terminal.
+  // ignore: cancel_subscriptions
+  StreamSubscription<void>? _resizeSubscription;
+  final _Region _region = _Region();
+  bool _modesWritten = false;
+
+  /// Width the rows are laid out at: one column narrower than the terminal,
+  /// so a full row never wraps.
+  int _width = 1;
+  int _rows = 1;
+
+  @override
+  void start() {
+    super.start();
+    _width = _rowWidth(session._readColumns());
+    _rows = question.rows;
+    final renderer = Renderer.create(_width, _rows, testing: true)
+      ..setAutoFlush(false);
+    _renderer = renderer;
+    final binding = createInlineTuiBinding(
+      width: _width,
+      height: _rows,
+      renderer: renderer,
+      beginFrame: _beginFrame,
+      endFrame: _endFrame,
+    );
+    _binding = binding;
+    binding.inputManager
+      ..onKey(_handleKey, priority: InputPriority.app)
+      ..onPaste(_handlePaste, priority: InputPriority.app);
+    binding.runApp(_QuestionView(question: question));
+    session._output.write(_pasteOn);
+    _modesWritten = true;
+    final driver = StdinInputDriver(
+      binding.inputManager.dispatcher,
+      source: session._input,
+    );
+    _driver = driver;
+    driver.start();
+    _resizeSubscription = session._resizes().listen(
+      (_) => _handleResize(),
+      onError: (Object _) {},
+    );
+  }
+
+  void _handleKey(KeyEvent event) {
+    if (_done || !event.isPress) return;
+    final key = event.logicalKey;
+    if (event.isControlPressed && key == LogicalKeyboardKey.keyC) {
+      event.consume();
+      finish(PromptCancelled<T>(PromptCancelReason.interrupt));
+      return;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      event.consume();
+      finish(PromptCancelled<T>(PromptCancelReason.escape));
+      return;
+    }
+    if (key == LogicalKeyboardKey.enter) {
+      event.consume();
+      final answer = question.submit();
+      if (answer != null) finish(answer);
+      return;
+    }
+    final answer = question.handleKey(event);
+    if (event.isConsumed && answer != null) finish(answer);
+  }
+
+  void _handlePaste(PasteEvent event) {
+    if (_done) return;
+    event.consume();
+    question.paste(event.text);
+  }
+
+  /// Redraws the question at a new terminal width.
+  ///
+  /// On Windows the notification is a poll, so a width that has not changed
+  /// asks for nothing.
+  void _handleResize() {
+    if (_done) return;
+    final binding = _binding;
+    if (binding == null || binding.isWalkingTree) return;
+    try {
+      final width = _rowWidth(session._readColumns());
+      final rows = question.rows;
+      if (width == _width && rows == _rows) return;
+      _width = width;
+      _rows = rows;
+      // The terminal may have re-wrapped the rows already on screen.
+      _region.invalidate();
+      binding.handleResize(_width, _rows);
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
+    }
+  }
+
+  void _beginFrame() {
+    if (_done) return;
+    final rows = question.rows;
+    if (rows != _rows) {
+      _rows = rows;
+      _binding?.handleResize(_width, _rows);
+    }
+  }
+
+  void _endFrame(Buffer? painted) {
+    if (_done || painted == null) return;
+    try {
+      final lines = <String>[
+        for (var y = 0; y < painted.height; y++)
+          encodeAnsiRow(readBufferRow(painted, y), colors: session._colors),
+      ];
+      final cursor = _binding!.buildOwner.cursorController;
+      final caret = question.editsText && cursor.isVisible
+          ? (x: cursor.x, y: cursor.y)
+          : null;
+      final frame = _region.draw(lines, caret);
+      if (frame != null) session._output.write(frame);
+    } on Object catch (error, stackTrace) {
+      // The sink or the frame failed: nothing more can be shown.
+      _region.invalidate();
+      fail(error, stackTrace);
+    }
+  }
+
+  @override
+  FirstErrorRecorder release({required String? receipt}) {
+    final failures = FirstErrorRecorder();
+    final driver = _driver;
+    _driver = null;
+    if (driver != null) failures.attempt(driver.stop);
+    final resizes = _resizeSubscription;
+    _resizeSubscription = null;
+    failures.attempt(() => resizes?.cancel().ignore());
+    if (_modesWritten) {
+      _modesWritten = false;
+      failures.attempt(
+        () => session._output.write(
+          '${_region.clear()}'
+          '${receipt == null || receipt.isEmpty ? '' : '$receipt\n'}'
+          '$_showCursor$_pasteOff',
+        ),
+      );
+    }
+    final binding = _binding;
+    _binding = null;
+    if (binding != null) failures.attempt(binding.dispose);
+    final renderer = _renderer;
+    _renderer = null;
+    if (renderer != null) failures.attempt(renderer.dispose);
+    failures.attempt(question.dispose);
+    return failures;
+  }
+
+  @override
+  String receiptFor(PromptResult<T> outcome) {
+    final colors = session._colors;
+    String paint(String text, Color color, {int attributes = 0}) => colors
+        ? '${sgrSequence(attributes: attributes, foreground: _sgr(color))}'
+              '$text${sgrSequence(attributes: 0)}'
+        : text;
+    final message = _plainText(question.message);
+    return switch (outcome) {
+      PromptAnswered(:final value) =>
+        '${paint('◇', _palette.success)} $message '
+            '${paint(_plainText(question.describe(value)), _palette.textMuted)}',
+      PromptCancelled(:final reason) =>
+        '${paint('■', _palette.danger)} $message '
+            '${paint(_cancelWord(reason), _palette.textMuted)}',
+      PromptUnavailable() => '',
+    };
+  }
+}
+
+String _cancelWord(PromptCancelReason reason) => switch (reason) {
+  PromptCancelReason.escape => 'cancelled',
+  PromptCancelReason.interrupt => 'interrupted',
+  PromptCancelReason.endOfInput => 'no input',
+};
+
+SgrColor _sgr(Color color) => (
+  red: (color.r * 255).round(),
+  green: (color.g * 255).round(),
+  blue: (color.b * 255).round(),
+);
+
+/// [text] with every control character replaced by a space, so a message
+/// written outside the widget tree cannot move the cursor or restyle the
+/// terminal.
+String _plainText(String text) => String.fromCharCodes([
+  for (final rune in text.runes)
+    if (rune < 0x20 || (rune >= 0x7f && rune < 0xa0)) 0x20 else rune,
+]);
+
+int _rowWidth(int columns) => columns < 2 ? 1 : columns - 1;
+
+/// The rows a question occupies below the cursor, redrawn in place.
+///
+/// Each frame returns to the first row, rewrites every row, and erases what
+/// is left below, so a question that grows or shrinks leaves nothing behind.
+/// The terminal cursor rests on the last row, or on the text caret when the
+/// question edits text.
+final class _Region {
+  /// Row of the region the terminal cursor is on, counted from its top.
+  int _cursorRow = 0;
+  String? _shown;
+
+  /// The text that returns the cursor to the start of the first row.
+  String _toTop() => _cursorRow > 0 ? '\r\x1b[${_cursorRow}A' : '\r';
+
+  /// Text that draws [rows], or null when they are already on screen.
+  String? draw(List<String> rows, ({int x, int y})? caret) {
+    final frame = StringBuffer();
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) frame.write('\n');
+      frame
+        ..write(rows[i])
+        ..write(_eraseToEnd);
+    }
+    frame.write(_eraseBelow);
+    var cursorRow = rows.length - 1;
+    if (caret != null && caret.y >= 0 && caret.y < rows.length) {
+      final up = rows.length - 1 - caret.y;
+      if (up > 0) frame.write('\x1b[${up}A');
+      frame.write('\r');
+      if (caret.x > 0) frame.write('\x1b[${caret.x}C');
+      frame.write(_showCursor);
+      cursorRow = caret.y;
+    } else {
+      frame.write(_hideCursor);
+    }
+    final text = frame.toString();
+    if (text == _shown) return null;
+    final output = '${_toTop()}$text';
+    _shown = text;
+    _cursorRow = cursorRow;
+    return output;
+  }
+
+  /// Forgets what is on screen, so the next frame is drawn in full.
+  void invalidate() => _shown = null;
+
+  /// Text that erases the region and leaves the cursor at its first column.
+  String clear() {
+    final text = '${_toTop()}$_eraseBelow';
+    _cursorRow = 0;
+    _shown = null;
+    return text;
+  }
+}
+
+/// Rebuilds the question's widgets whenever the question changes.
+final class _QuestionView extends StatefulWidget {
+  const _QuestionView({required this.question});
+
+  final _InteractiveQuestion<Object?> question;
+
+  @override
+  State<_QuestionView> createState() => _QuestionViewState();
+}
+
+final class _QuestionViewState extends State<_QuestionView> {
+  @override
+  void initState() {
+    super.initState();
+    widget.question.addListener(_rebuild);
+  }
+
+  void _rebuild() => setState(() {});
+
+  @override
+  void dispose() {
+    widget.question.removeListener(_rebuild);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.question.build(context);
+}
+
+/// The question's first row: a state symbol, the message, and an optional
+/// muted note.
+Widget _header(String message, {required bool rejected, String? note}) =>
+    Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: rejected ? '▲ ' : '◆ ',
+            style: TextStyle(
+              color: rejected ? _palette.warning : _palette.accent,
+            ),
+          ),
+          TextSpan(text: message),
+          if (note != null)
+            TextSpan(
+              text: '  $note',
+              style: TextStyle(color: _palette.textMuted),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
+
+final class _ConfirmQuestion extends _InteractiveQuestion<bool> {
+  _ConfirmQuestion(super.message, this.value);
+
+  bool value;
+
+  @override
+  int get rows => 2;
+
+  @override
+  PromptAnswered<bool> submit() => PromptAnswered(value);
+
+  @override
+  PromptAnswered<bool>? handleKey(KeyEvent event) {
+    final key = event.logicalKey;
+    if (event.isControlPressed || event.isAltPressed) return null;
+    if (key == LogicalKeyboardKey.keyY) {
+      event.consume();
+      return const PromptAnswered(true);
+    }
+    if (key == LogicalKeyboardKey.keyN) {
+      event.consume();
+      return const PromptAnswered(false);
+    }
+    final next = switch (key) {
+      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.keyH => true,
+      LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.keyL => false,
+      LogicalKeyboardKey.tab ||
+      LogicalKeyboardKey.arrowUp ||
+      LogicalKeyboardKey.arrowDown => !value,
+      _ => null as bool?,
+    };
+    if (next == null) return null;
+    event.consume();
+    if (next != value) {
+      value = next;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  @override
+  String describe(bool value) => value ? 'Yes' : 'No';
+
+  @override
+  Widget build(BuildContext context) {
+    TextSpan choice(String label, {required bool chosen}) => TextSpan(
+      text: '${chosen ? '●' : '○'} $label',
+      style: TextStyle(
+        color: chosen ? _palette.accent : _palette.textMuted,
+        fontWeight: chosen ? FontWeight.bold : FontWeight.normal,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(message, rejected: false),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: '  '),
+              choice('Yes', chosen: value),
+              TextSpan(
+                text: ' / ',
+                style: TextStyle(color: _palette.textMuted),
+              ),
+              choice('No', chosen: !value),
+            ],
+          ),
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ],
+    );
+  }
+}
+
+final class _SelectQuestion<T> extends _InteractiveQuestion<T> {
+  _SelectQuestion(
+    super.message,
+    this.options,
+    this.index,
+    this.maxVisible,
+    this.readLines,
+  );
+
+  final List<PromptOption<T>> options;
+  final int maxVisible;
+  final int Function() readLines;
+  int index;
+  int _offset = 0;
+
+  /// Options shown at once: [maxVisible] at most, and never so many that
+  /// the question and the line above it could not both stay on screen.
+  int get _window {
+    var lines = 24;
+    try {
+      lines = readLines();
+    } on Object {
+      // The last known height is unknown; a classic terminal is assumed.
+    }
+    final fits = lines - 2;
+    var window = maxVisible < options.length ? maxVisible : options.length;
+    if (fits < window) window = fits < 1 ? 1 : fits;
+    return window;
+  }
+
+  @override
+  int get rows => 1 + _window;
+
+  void _move(int next) {
+    final clamped = next < 0
+        ? 0
+        : next >= options.length
+        ? options.length - 1
+        : next;
+    if (clamped == index) return;
+    index = clamped;
+    notifyListeners();
+  }
+
+  @override
+  PromptAnswered<T> submit() => PromptAnswered(options[index].value);
+
+  @override
+  PromptAnswered<T>? handleKey(KeyEvent event) {
+    if (event.isControlPressed || event.isAltPressed) return null;
+    final page = _window;
+    final next = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.keyK => index - 1,
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.keyJ => index + 1,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => options.length - 1,
+      LogicalKeyboardKey.pageUp => index - page,
+      LogicalKeyboardKey.pageDown => index + page,
+      _ => null as int?,
+    };
+    if (next == null) return null;
+    event.consume();
+    _move(next);
+    return null;
+  }
+
+  @override
+  String describe(T value) => options[index].label;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = _window;
+    if (index < _offset) _offset = index;
+    if (index >= _offset + window) _offset = index - window + 1;
+    if (_offset > options.length - window) _offset = options.length - window;
+    if (_offset < 0) _offset = 0;
+    final windowed = window < options.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(
+          message,
+          rejected: false,
+          note: windowed ? '${index + 1}/${options.length}' : null,
+        ),
+        for (var i = _offset; i < _offset + window; i++)
+          _optionRow(options[i], highlighted: i == index),
+      ],
+    );
+  }
+
+  Widget _optionRow(PromptOption<T> option, {required bool highlighted}) {
+    final hint = option.hint;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: highlighted ? '  ● ' : '  ○ ',
+            style: TextStyle(
+              color: highlighted ? _palette.accent : _palette.textMuted,
+            ),
+          ),
+          TextSpan(
+            text: option.label,
+            style: TextStyle(
+              color: highlighted ? _palette.text : _palette.textMuted,
+              fontWeight: highlighted ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+          if (highlighted && hint != null)
+            TextSpan(
+              text: '  $hint',
+              style: TextStyle(color: _palette.textMuted),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+final class _TextQuestion extends _InteractiveQuestion<String> {
+  _TextQuestion(
+    super.message,
+    String initialValue,
+    this.placeholder,
+    this.validator, {
+    required this.sensitive,
+  }) : controller = TextEditingController(text: initialValue) {
+    controller.addListener(_clearError);
+  }
+
+  final TextEditingController controller;
+  final String? placeholder;
+  final String? Function(String value)? validator;
+  final bool sensitive;
+  String? _error;
+  String _lastText = '';
+
+  @override
+  bool get editsText => true;
+
+  @override
+  bool get rejected => _error != null;
+
+  @override
+  int get rows => _error == null ? 2 : 3;
+
+  void _clearError() {
+    final text = controller.text;
+    if (text == _lastText) return;
+    _lastText = text;
+    if (_error != null) {
+      _error = null;
+      notifyListeners();
+    }
+  }
+
+  @override
+  PromptAnswered<String>? submit() {
+    final text = controller.text;
+    final error = validator?.call(text);
+    if (error != null) {
+      _lastText = text;
+      _error = error;
+      notifyListeners();
+      return null;
+    }
+    return PromptAnswered(text);
+  }
+
+  @override
+  String describe(String value) => sensitive ? '(hidden)' : value;
+
+  /// Inserts [text] as one line: a token copied with its line break keeps
+  /// working, and the breaks inside a longer paste become spaces.
+  @override
+  void paste(String text) {
+    final line = text
+        .replaceFirst(RegExp(r'[\r\n]+$'), '')
+        .replaceAll(RegExp(r'\r\n|\r|\n'), ' ');
+    controller.insert(line, allowNewline: false);
+  }
+
+  @override
+  void dispose() {
+    controller
+      ..removeListener(_clearError)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(message, rejected: error != null),
+        Row(
+          children: [
+            const SizedBox(width: 2, height: 1),
+            Expanded(
+              child: TextInput(
+                controller: controller,
+                placeholder: placeholder,
+                backgroundColor: Color.transparent,
+                obscureText: sensitive,
+                obscuringCharacter: '•',
+                maxLength: 1 << 16,
+                autofocus: true,
+              ),
+            ),
+          ],
+        ),
+        if (error != null)
+          Text(
+            '  $error',
+            style: TextStyle(color: _palette.warning),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Accessible mode: plain lines, read with the terminal's own line editing.
+// ---------------------------------------------------------------------------
+
+/// A question asked in plain lines.
+abstract base class _PlainQuestion<T> {
+  _PlainQuestion(this.message);
+
+  final String message;
+
+  /// Whether typed text is hidden while it is entered.
+  bool get sensitive => false;
+
+  /// The text that asks the question, without a trailing line break.
+  ///
+  /// Every part that comes from the caller passes through [_plainText], so
+  /// it cannot move the cursor or restyle the terminal.
+  String ask();
+
+  /// The answer [line] gives, or the message that says why it does not.
+  ({PromptAnswered<T>? answer, String? error}) read(String line);
+
+  /// The answer as the receipt shows it.
+  String describe(T value);
+}
+
+final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
+  _PlainOpenQuestion(super.session, this.question);
+
+  final _PlainQuestion<T> question;
+  // Cancelled when the question releases the terminal.
+  // ignore: cancel_subscriptions
+  StreamSubscription<List<int>>? _subscription;
+  final StringBuffer _line = StringBuffer();
+  // Decodes for as long as the question reads; nothing is left to flush
+  // when it ends, since a partial line is never an answer.
+  // ignore: close_sinks
+  late final ByteConversionSink _decoder = utf8.decoder.startChunkedConversion(
+    _LineSink(_handleText),
+  );
+  bool? _savedEcho;
+
+  @override
+  void start() {
+    super.start();
+    final input = session._input;
+    if (question.sensitive) {
+      _savedEcho = input.echoMode;
+      input.echoMode = false;
+    }
+    session._output.write(question.ask());
+    _subscription = input.listen(_decoder.add);
+  }
+
+  void _handleText(String text) {
+    for (final unit in text.split('')) {
+      if (_done) return;
+      if (unit == '\n') {
+        final line = _line.toString();
+        _line.clear();
+        _handleLine(
+          line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+        );
+      } else {
+        _line.write(unit);
+      }
+    }
+  }
+
+  void _handleLine(String line) {
+    if (question.sensitive) session._output.write('\n');
+    final read = question.read(line.trim());
+    final answer = read.answer;
+    if (answer != null) {
+      finish(answer);
+      return;
+    }
+    try {
+      session._output.write(
+        '${_plainText(read.error ?? 'Try again.')}\n${question.ask()}',
+      );
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
+    }
+  }
+
+  @override
+  FirstErrorRecorder release({required String? receipt}) {
+    final failures = FirstErrorRecorder();
+    final subscription = _subscription;
+    _subscription = null;
+    failures.attempt(() => subscription?.cancel().ignore());
+    final savedEcho = _savedEcho;
+    _savedEcho = null;
+    if (savedEcho != null) {
+      failures.attempt(() => session._input.echoMode = savedEcho);
+    }
+    if (receipt != null && receipt.isNotEmpty) {
+      failures.attempt(() => session._output.write('$receipt\n'));
+    }
+    return failures;
+  }
+
+  @override
+  String receiptFor(PromptResult<T> outcome) => switch (outcome) {
+    // The typed line is already on screen; repeat it only when it was not.
+    PromptAnswered(:final value) =>
+      question.sensitive
+          ? ''
+          : 'Answer: ${_plainText(question.describe(value))}',
+    PromptCancelled(:final reason) => '\n${_cancelWord(reason)}',
+    PromptUnavailable() => '',
+  };
+}
+
+/// Splits decoded text into the pieces it arrives in; [_PlainOpenQuestion]
+/// does the line splitting so that a question that ends mid-chunk leaves
+/// the rest unread.
+final class _LineSink implements Sink<String> {
+  _LineSink(this._onText);
+
+  final void Function(String text) _onText;
+
+  @override
+  void add(String data) => _onText(data);
+
+  @override
+  void close() {}
+}
+
+final class _PlainConfirm extends _PlainQuestion<bool> {
+  _PlainConfirm(super.message, this.initialValue);
+
+  final bool initialValue;
+
+  @override
+  String ask() => '${_plainText(message)} ${initialValue ? '[Y/n]' : '[y/N]'} ';
+
+  @override
+  ({PromptAnswered<bool>? answer, String? error}) read(String line) =>
+      switch (line.toLowerCase()) {
+        '' => (answer: PromptAnswered(initialValue), error: null),
+        'y' || 'yes' => (answer: const PromptAnswered(true), error: null),
+        'n' || 'no' => (answer: const PromptAnswered(false), error: null),
+        _ => (answer: null, error: 'Answer y for yes or n for no.'),
+      };
+
+  @override
+  String describe(bool value) => value ? 'Yes' : 'No';
+}
+
+final class _PlainSelect<T> extends _PlainQuestion<T> {
+  _PlainSelect(super.message, this.options, this.initialIndex);
+
+  final List<PromptOption<T>> options;
+  final int initialIndex;
+  int _chosen = 0;
+
+  @override
+  String ask() {
+    final text = StringBuffer('${_plainText(message)}\n');
+    for (var i = 0; i < options.length; i++) {
+      final hint = options[i].hint;
+      text.write('  ${i + 1}. ${_plainText(options[i].label)}');
+      if (hint != null) text.write(' - ${_plainText(hint)}');
+      text.write('\n');
+    }
+    text.write('Choose 1-${options.length} [${initialIndex + 1}]: ');
+    return text.toString();
+  }
+
+  @override
+  ({PromptAnswered<T>? answer, String? error}) read(String line) {
+    final number = line.isEmpty ? initialIndex + 1 : int.tryParse(line);
+    if (number == null || number < 1 || number > options.length) {
+      return (
+        answer: null,
+        error: 'Enter a number from 1 to ${options.length}.',
+      );
+    }
+    _chosen = number - 1;
+    return (answer: PromptAnswered(options[_chosen].value), error: null);
+  }
+
+  @override
+  String describe(T value) => options[_chosen].label;
+}
+
+final class _PlainText extends _PlainQuestion<String> {
+  _PlainText(
+    super.message,
+    this.initialValue,
+    this.validator, {
+    required this.sensitive,
+  });
+
+  final String initialValue;
+  final String? Function(String value)? validator;
+
+  @override
+  final bool sensitive;
+
+  @override
+  String ask() => initialValue.isEmpty || sensitive
+      ? '${_plainText(message)}: '
+      : '${_plainText(message)} [${_plainText(initialValue)}]: ';
+
+  @override
+  ({PromptAnswered<String>? answer, String? error}) read(String line) {
+    final value = line.isEmpty ? initialValue : line;
+    final error = validator?.call(value);
+    if (error != null) return (answer: null, error: error);
+    return (answer: PromptAnswered(value), error: null);
+  }
+
+  @override
+  String describe(String value) => sensitive ? '(hidden)' : value;
+}

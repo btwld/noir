@@ -24,6 +24,15 @@ void main() {
       'src/app/app.dart': {'TuiApp', 'runTuiApp'},
       'src/app/hot_reload.dart': {'registerHotReloadExtension'},
       'src/app/inline_host.dart': {'InlineHost'},
+      'src/app/prompt_session.dart': {
+        'PromptAnswered',
+        'PromptCancelReason',
+        'PromptCancelled',
+        'PromptOption',
+        'PromptResult',
+        'PromptSession',
+        'PromptUnavailable',
+      },
       'src/core/color.dart': {'Color'},
       'src/core/terminal_style.dart': {
         'Attr',
@@ -390,10 +399,13 @@ void main() {
       reason:
           'The public barrel must not re-export the advanced or FFI barrels.',
     );
+    final allowed = allowedSymbolsByPath.values.expand((symbols) => symbols);
     expect(
       exports.expand((export) => export.symbols).toSet(),
-      hasLength(252),
-      reason: 'The high-level surface is locked at exactly 252 symbols.',
+      hasLength(allowed.length),
+      reason:
+          'Every symbol is exported once, from the one path the allowlist '
+          'names for it.',
     );
   });
 }

@@ -8,7 +8,11 @@ import '../foundation/first_error.dart';
 import 'input.dart';
 
 /// Narrow stdin boundary used to acquire and release one terminal-input lease.
-@visibleForTesting
+///
+/// Framework-internal: the input driver reads the process's standard input
+/// through [processStdin], a prompt session shares one subscription to it
+/// across questions, and tests substitute fakes.
+@internal
 abstract interface class StdinInputSource {
   /// Whether stdin is attached to a terminal.
   bool get hasTerminal;
@@ -62,6 +66,10 @@ final class _StdinModeLease {
     failures.rethrowFirst();
   }
 }
+
+/// The process's standard input.
+@internal
+const StdinInputSource processStdin = _IoStdinInputSource();
 
 final class _IoStdinInputSource implements StdinInputSource {
   const _IoStdinInputSource();
@@ -119,10 +127,8 @@ final class _IoStdinInputSource implements StdinInputSource {
 /// - Kitty functional and tilde keys with press/repeat/release event types
 class StdinInputDriver {
   /// Routes parsed stdin events to [_inputDispatcher] when input is started.
-  StdinInputDriver(
-    this._inputDispatcher, {
-    @visibleForTesting StdinInputSource? source,
-  }) : _source = source ?? const _IoStdinInputSource();
+  StdinInputDriver(this._inputDispatcher, {StdinInputSource? source})
+    : _source = source ?? processStdin;
 
   final InputDispatcher _inputDispatcher;
   final StdinInputSource _source;

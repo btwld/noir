@@ -31,6 +31,15 @@ export 'src/app/app.dart' show TuiApp, runTuiApp;
 export 'src/app/hot_reload.dart' show registerHotReloadExtension;
 // Inline hosting: one live row on a sink, beside the program's own output.
 export 'src/app/inline_host.dart' show InlineHost;
+export 'src/app/prompt_session.dart'
+    show
+        PromptAnswered,
+        PromptCancelReason,
+        PromptCancelled,
+        PromptOption,
+        PromptResult,
+        PromptSession,
+        PromptUnavailable;
 // Color
 export 'src/core/color.dart' show Color;
 // Cursor style enum (the controller itself is in noir_low_level)
