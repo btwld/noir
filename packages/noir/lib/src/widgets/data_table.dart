@@ -195,6 +195,18 @@ class DataTable extends StatefulWidget {
 }
 
 class _DataTableState extends State<DataTable> {
+  @override
+  void initState() {
+    _validateDataTable(widget);
+    super.initState();
+  }
+
+  @override
+  void didUpdateWidget(DataTable oldWidget) {
+    _validateDataTable(widget);
+    super.didUpdateWidget(oldWidget);
+  }
+
   /// Distributes [cells] across [DataTable.columns]. The header and every body
   /// row go through this one function, which is what makes their cell
   /// boundaries identical rather than merely intended to be.
@@ -317,6 +329,25 @@ class _DataTableState extends State<DataTable> {
               : const SizedBox.shrink(),
         ),
       ],
+    );
+  }
+}
+
+/// Rejects a table configuration in every build mode, before the state that
+/// shows it changes anything.
+void _validateDataTable(DataTable table) {
+  if (table.rowCount < 0) {
+    throw ArgumentError.value(
+      table.rowCount,
+      'rowCount',
+      'must not be negative',
+    );
+  }
+  if (table.height < 2) {
+    throw ArgumentError.value(
+      table.height,
+      'height',
+      'must leave a row for the header and one for the body',
     );
   }
 }

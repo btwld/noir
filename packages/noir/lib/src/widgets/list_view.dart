@@ -167,6 +167,7 @@ class _ListViewState extends State<ListView>
 
   @override
   void initState() {
+    _validateListView(widget);
     super.initState();
     _highlighted = (widget.selectedIndex ?? 0).clamp(0, _maxIndex);
     _viewport = widget.controller ?? ViewportController();
@@ -187,6 +188,7 @@ class _ListViewState extends State<ListView>
 
   @override
   void didUpdateWidget(ListView oldWidget) {
+    _validateListView(widget);
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
     final selectionChanged = widget.selectedIndex != oldWidget.selectedIndex;
@@ -517,4 +519,26 @@ class _RenderListPointerListener extends RenderPointerListener {
 
   @override
   MouseCursor mouseCursorAt(Offset position) => cursorAt(position);
+}
+
+/// Rejects a list configuration in every build mode, before the state that
+/// shows it changes anything.
+void _validateListView(ListView list) {
+  if (list.itemCount < 0) {
+    throw ArgumentError.value(
+      list.itemCount,
+      'itemCount',
+      'must not be negative',
+    );
+  }
+  if (list.itemExtent < 1) {
+    throw ArgumentError.value(
+      list.itemExtent,
+      'itemExtent',
+      'must be at least 1',
+    );
+  }
+  if (list.height < 0) {
+    throw ArgumentError.value(list.height, 'height', 'must not be negative');
+  }
 }

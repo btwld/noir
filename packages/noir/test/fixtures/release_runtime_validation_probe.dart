@@ -119,6 +119,33 @@ void main() {
       controller.dispose();
     }
   });
+  Widget listItem(BuildContext context, int index, bool selected) =>
+      const SizedBox(width: 1, height: 1);
+  _expect<ArgumentError>('list-view-item-extent', () {
+    mountExpectingRejection(
+      ListView(
+        itemCount: 1,
+        height: 1,
+        itemExtent: int.parse('0'),
+        itemBuilder: listItem,
+      ),
+    );
+  });
+  _expect<ArgumentError>('list-view-item-count', () {
+    mountExpectingRejection(
+      ListView(itemCount: int.parse('-1'), height: 1, itemBuilder: listItem),
+    );
+  });
+  _expect<ArgumentError>('data-table-height', () {
+    mountExpectingRejection(
+      DataTable(
+        columns: const [DataColumn(label: 'a')],
+        rowCount: 0,
+        height: int.parse('1'),
+        cellBuilder: (context, row, column) => const SizedBox.shrink(),
+      ),
+    );
+  });
   _expect<ArgumentError>('progress-bar-negative-width', () {
     final host = TestElementHost();
     final width = int.parse('-1');
