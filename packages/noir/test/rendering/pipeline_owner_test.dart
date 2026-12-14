@@ -630,8 +630,19 @@ void main() {
         trackColor: Color.black,
       );
       final root = _AttachHookProbe()..adoptChild(scroll);
+      Object? reportedError;
+      // The scroll box starts listening to its controller when it attaches,
+      // and a listener reports its failure to the zone it registered in.
+      final registrationZone = Zone.current.fork(
+        specification: ZoneSpecification(
+          handleUncaughtError: (self, parent, zone, error, stackTrace) =>
+              reportedError = error,
+        ),
+      );
 
-      expect(() => root.attach(owner), throwsA(same(visualError)));
+      registrationZone.run(
+        () => expect(() => root.attach(owner), throwsA(same(visualError))),
+      );
 
       expect(root.pipelineOwner, same(owner));
       expect(scroll.pipelineOwner, same(owner));
@@ -646,11 +657,7 @@ void main() {
         ..flushLayout(root, const BoxConstraints.tight(width: 10, height: 4))
         ..flushPaint(root, (_) {});
 
-      Object? reportedError;
-      runZonedGuarded(
-        () => controller.updateMaxScrollExtent(10),
-        (error, _) => reportedError = error,
-      );
+      controller.updateMaxScrollExtent(10);
       expect(reportedError, same(visualError));
       expect(scroll.debugNeedsLayout, isFalse);
       expect(scroll.debugNeedsPaint, isTrue);
