@@ -37,13 +37,44 @@ class ThemeData {
     this.scrollbarTrack = const Color(0.2, 0.2, 0.2),
     this.success = Color.success,
     this.warning = Color.warning,
-    this.danger = Color.error,
+    this.danger = const Color(0.95, 0.3, 0.3),
     this.info = Color.info,
   });
 
-  /// Palette whose tokens equal the literals the built-in widgets used before
-  /// they resolved colors through a [Theme].
+  /// Palette for a terminal with a dark background, and the appearance of
+  /// every built-in widget with no [Theme] above it.
+  ///
+  /// Every text token keeps at least a 4.5:1 contrast ratio against both
+  /// surfaces, and a badge label against every status fill.
   static const ThemeData dark = ThemeData();
+
+  /// Palette for a terminal with a light background: dark text on a near
+  /// white surface, with the accent, status, and selection colors darkened
+  /// to stay as readable there as [dark]'s are on black.
+  ///
+  /// Every text token keeps at least a 4.5:1 contrast ratio against both
+  /// surfaces, as [dark]'s do. A terminal does not report its background
+  /// color, so choosing this palette is the application's decision: offer
+  /// a setting, or follow a convention such as the `COLORFGBG` variable some
+  /// terminals set.
+  static const ThemeData light = ThemeData(
+    surface: Color(0.98, 0.98, 0.97),
+    surfaceVariant: Color(0.93, 0.93, 0.92),
+    text: Color(0.11, 0.11, 0.13),
+    textMuted: Color(0.4, 0.4, 0.44),
+    border: Color(0.74, 0.76, 0.8),
+    accent: Color(0, 0.4, 0.65),
+    accentForeground: Color.white,
+    selectedBackground: Color(0.8, 0.87, 1),
+    selectedForeground: Color(0.05, 0.1, 0.2),
+    cursor: Color(0.11, 0.11, 0.13),
+    scrollbarThumb: Color(0.45, 0.45, 0.48),
+    scrollbarTrack: Color(0.88, 0.88, 0.88),
+    success: Color(0.08, 0.45, 0.18),
+    warning: Color(0.6, 0.35, 0),
+    danger: Color(0.75, 0.1, 0.1),
+    info: Color(0.1, 0.35, 0.75),
+  );
 
   /// Fill painted behind a themed widget's own box.
   final Color surface;
