@@ -4,13 +4,20 @@ import 'dart:developer';
 import 'dart:io';
 
 // A responsive VM-service peer with deliberately pending RPCs. Shutdown tests
-// can also leave it alive after acknowledging quit, or reject the request.
+// can also leave it alive after acknowledging quit, reject the request, or let
+// it end by itself soon after it is ready. Every quit request is reported on
+// stdout so a test can count them.
 void main(List<String> arguments) {
   final keepAlive = Timer.periodic(const Duration(seconds: 1), (_) {});
   var infoRequests = 0;
   registerExtension('ext.noir.driver.info', (_, _) async {
-    if (infoRequests++ == 0 && arguments.contains('--delayed-ready')) {
+    final first = infoRequests++ == 0;
+    if (first && arguments.contains('--delayed-ready')) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (first && arguments.contains('--exit-after-ready')) {
+      keepAlive.cancel();
+      Timer(const Duration(milliseconds: 200), () => exit(7));
     }
     return ServiceExtensionResponse.result(
       jsonEncode({'type': 'Success', 'width': 80, 'height': 24, 'frames': 1}),
@@ -23,6 +30,7 @@ void main(List<String> arguments) {
     );
   }
   registerExtension('ext.noir.driver.quit', (_, _) async {
+    stdout.writeln('quit requested');
     if (arguments.contains('--fail-quit')) {
       return ServiceExtensionResponse.error(-32000, 'quit rejected');
     }
