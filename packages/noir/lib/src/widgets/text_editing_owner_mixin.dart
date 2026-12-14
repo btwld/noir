@@ -79,6 +79,33 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
     }
   }
 
+  /// Rejects a widget given both a controller and a value, in every build
+  /// mode, before this state changes anything.
+  @override
+  void initState() {
+    _rejectControllerAndValue();
+    super.initState();
+  }
+
+  /// Rejects an updated widget given both a controller and a value, in every
+  /// build mode, before this state changes anything.
+  @override
+  void didUpdateWidget(T oldWidget) {
+    _rejectControllerAndValue();
+    super.didUpdateWidget(oldWidget);
+  }
+
+  void _rejectControllerAndValue() {
+    if (widgetController != null && widgetValue != null) {
+      throw ArgumentError.value(
+        widgetValue,
+        'value',
+        'cannot be given together with a controller; set the controller '
+            'text instead',
+      );
+    }
+  }
+
   /// Adopts the widget-configured controller and subscribes to terminal
   /// paste events at focus priority. Call from `initState`, after any
   /// widget-parameter validation.

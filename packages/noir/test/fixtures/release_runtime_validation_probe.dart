@@ -87,6 +87,38 @@ void main() {
       }
     }
   });
+  void mountExpectingRejection(Widget widget) {
+    final host = TestElementHost();
+    try {
+      host.mount(widget);
+    } finally {
+      try {
+        host.dispose();
+      } on Object {
+        // The expected rejection can leave the host partly mounted.
+      }
+    }
+  }
+
+  _expect<ArgumentError>('diff-view-split-column-width', () {
+    mountExpectingRejection(
+      DiffView(
+        document: const UnifiedDiffParser().parse(''),
+        mode: DiffViewMode.split,
+        splitColumnWidth: int.parse('0'),
+      ),
+    );
+  });
+  _expect<ArgumentError>('text-input-controller-and-value', () {
+    final controller = TextEditingController();
+    try {
+      mountExpectingRejection(
+        TextInput(controller: controller, value: 'typed'),
+      );
+    } finally {
+      controller.dispose();
+    }
+  });
   _expect<ArgumentError>('progress-bar-negative-width', () {
     final host = TestElementHost();
     final width = int.parse('-1');

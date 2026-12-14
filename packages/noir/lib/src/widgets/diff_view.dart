@@ -588,6 +588,7 @@ final class _DiffViewState extends State<DiffView>
 
   @override
   void initState() {
+    _validateSplitColumnWidth(widget.splitColumnWidth);
     super.initState();
     _scrollController = widget.scrollController ?? ScrollController();
     _ownsScrollController = widget.scrollController == null;
@@ -600,6 +601,7 @@ final class _DiffViewState extends State<DiffView>
 
   @override
   void didUpdateWidget(DiffView oldWidget) {
+    _validateSplitColumnWidth(widget.splitColumnWidth);
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
     if ((widget.rowBuilder == null) != (oldWidget.rowBuilder == null)) {
@@ -1240,3 +1242,11 @@ _DiffPresentationKind _presentationKind(DiffLineKind kind) => switch (kind) {
   DiffLineKind.deletion => _DiffPresentationKind.deletion,
   DiffLineKind.noNewlineMarker => _DiffPresentationKind.marker,
 };
+
+/// Rejects a non-positive split width in every build mode, before the view
+/// changes anything.
+void _validateSplitColumnWidth(int width) {
+  if (width <= 0) {
+    throw ArgumentError.value(width, 'splitColumnWidth', 'must be positive');
+  }
+}

@@ -38,6 +38,8 @@ void main() {
       'PASS:border-border-chars',
       'PASS:container-color-decoration',
       'PASS:progress-bar-negative-width',
+      'PASS:diff-view-split-column-width',
+      'PASS:text-input-controller-and-value',
     });
   });
 }
