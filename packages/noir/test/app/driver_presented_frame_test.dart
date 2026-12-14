@@ -184,6 +184,82 @@ void main() {
     expect(host.capture()['lines'], ['', '']);
   });
 
+  test(
+    'a blank resized frame shows no caret from the frame before it',
+    () async {
+      final host = DriverHost.create(width: 12, height: 3);
+      addTearDown(host.dispose);
+      final scene = _SceneController();
+      addTearDown(scene.dispose);
+      final app = mountTuiAppForTesting(
+        host.binding,
+        _Scene(scene),
+        exitCodeSink: (_) {},
+      );
+      addTearDown(app.dispose);
+      host.binding.debugFlushFrame();
+      await Future<void>.delayed(Duration.zero);
+      host.binding.debugFlushFrame(const Duration(milliseconds: 8));
+      final shown = host.capture();
+      final caret = shown['cursor']! as Map<String, Object?>;
+      expect(caret, containsPair('visible', true));
+      expect(caret, containsPair('x', 2));
+      expect(caret, containsPair('y', 1));
+      final frames = host.info()['frames']! as int;
+
+      // A resize to the size already shown keeps the presented frame, caret
+      // and all.
+      host.resize(12, 3);
+      expect(host.capture(), shown);
+
+      void expectNoCaretOutside(Map<String, Object?> capture) {
+        final cursor = capture['cursor']! as Map<String, Object?>;
+        expect(cursor.keys, caret.keys, reason: 'the cursor keeps its fields');
+        if (cursor['visible'] == true) {
+          expect(cursor['x']! as int, lessThan(capture['width']! as int));
+          expect(cursor['y']! as int, lessThan(capture['height']! as int));
+        }
+      }
+
+      final resized = host.resize(1, 1);
+      expect(resized['frames'], frames);
+      final blank = host.capture();
+      expect(blank['lines'], ['']);
+      expect(blank['cursor'], containsPair('visible', false));
+      expectNoCaretOutside(blank);
+
+      // The repaint the resize owes fails, so the blank frame stays.
+      scene.failPaint = true;
+      expect(
+        () => host.binding.debugFlushFrame(const Duration(milliseconds: 16)),
+        throwsA(same(scene.paintError)),
+      );
+      expect(host.capture(), blank);
+      expect(host.info()['frames'], frames);
+
+      // The recovered repaint presents its own frame and the caret the
+      // binding placed for it.
+      scene.failPaint = false;
+      host.binding.debugFlushFrame(const Duration(milliseconds: 32));
+      expect(host.info()['frames'], frames + 1);
+      final recovered = host.capture();
+      expect(recovered['lines'], ['l']);
+      final placed = host.binding.buildOwner.cursorController;
+      expect(recovered['cursor'], containsPair('visible', placed.isVisible));
+      expect(recovered['cursor'], containsPair('x', placed.x));
+      expect(recovered['cursor'], containsPair('y', placed.y));
+
+      // Growing back to the original size shows no caret until the owed
+      // repaint presents the field's again.
+      host.resize(12, 3);
+      expect(host.capture()['cursor'], containsPair('visible', false));
+      expectNoCaretOutside(host.capture());
+      host.binding.debugFlushFrame(const Duration(milliseconds: 48));
+      expect(host.info()['frames'], frames + 2);
+      expect(host.capture(), shown);
+    },
+  );
+
   test('a resize whose copy cannot be created changes nothing', () {
     final renderers = _Renderers();
     final host = DriverHost.create(

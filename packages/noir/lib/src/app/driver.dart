@@ -515,11 +515,17 @@ final class DriverHost {
         applied.height == height) {
       // The binding dropped its frame along with the old size, so until the
       // repaint a capture shows the blank resized frame rather than the old
-      // one, image or not. A resize to the size already shown repaints
-      // nothing, so the presented frame then stays.
+      // one, image or not, and no caret: the old frame's caret may lie
+      // outside the new size, and the repaint places the current one. A
+      // resize to the size already shown repaints nothing, so the presented
+      // frame then stays, caret and all.
       _copyFrame(applied, replacement.nextBuffer);
       final previous = _presented;
       _presented = replacement;
+      _presentedCursor = <String, Object?>{
+        ..._presentedCursor,
+        'visible': false,
+      };
       FirstErrorRecorder()
         ..attempt(_releaseImageFrame)
         ..attempt(previous.dispose)
