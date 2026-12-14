@@ -846,6 +846,7 @@ Wrap(
 
 `Wrap` supports horizontal and vertical runs. Its `spacing`, `runSpacing`,
 main-run alignment, run alignment, and cross alignment are all cell-based.
+Runs that overflow a constrained width or height are clipped to the `Wrap`.
 
 ### TabSelect and Slider
 
