@@ -706,7 +706,10 @@ async function runSmoke() {
 
     // ---- Route contracts at phone width ----
     await page.setViewportSize({ width: 390, height: 844 });
-    const expectedLimitationRows = 10;
+    // Every limitation the page source lists renders as one row.
+    const expectedLimitationRows = readRepositoryFile(
+      'website/src/content/docs/platform-limitations.mdx',
+    ).match(/<dt>/g).length;
     const routeContracts = [
       ['/docs', 'main h2', 6],
       ['/docs/getting-started', '[id="3-write-the-screen"]', 1],
