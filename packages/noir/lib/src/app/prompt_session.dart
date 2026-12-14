@@ -432,11 +432,29 @@ final class PromptSession {
   ///
   /// An open question ends with [PromptUnavailable], and its rows are
   /// erased. Later questions throw [StateError]. A second call does nothing.
+  ///
+  /// Every step is attempted: the open question gives back the terminal's
+  /// modes, and standard input is released. The returned future then fails
+  /// with the first of those steps to fail, with its own stack trace, since
+  /// the program has to know when the terminal was not restored.
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    _active?.abandon('The prompt session was closed.');
-    await _input.close();
+    final failures =
+        _active?.abandon('The prompt session was closed.') ??
+        FirstErrorRecorder();
+    Object? releaseError;
+    StackTrace? releaseStackTrace;
+    try {
+      await _input.close();
+    } on Object catch (error, stackTrace) {
+      releaseError = error;
+      releaseStackTrace = stackTrace;
+    }
+    failures.rethrowFirst();
+    if (releaseError != null) {
+      Error.throwWithStackTrace(releaseError, releaseStackTrace!);
+    }
   }
 
   /// Opens the question [create] makes: a [_PlainQuestion] or an
@@ -733,12 +751,15 @@ abstract base class _OpenQuestion<T> {
   }
 
   /// Ends the question for [PromptSession.close], erasing its rows, with
-  /// [PromptUnavailable] for [reason].
-  void abandon(String reason) {
-    if (_done) return;
+  /// [PromptUnavailable] for [reason]. Returns the failures of releasing
+  /// the terminal, for the session to report; the question's outcome
+  /// stands either way.
+  FirstErrorRecorder? abandon(String reason) {
+    if (_done) return null;
     _done = true;
-    _releaseAll(receipt: null);
+    final failures = _releaseAll(receipt: null);
     _completer.complete(PromptUnavailable<T>(reason));
+    return failures;
   }
 
   FirstErrorRecorder _releaseAll({required String? receipt}) {

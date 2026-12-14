@@ -546,6 +546,56 @@ void main() {
       expect(t.interruptListeners, 0);
       expect(() => session.text('Again'), throwsStateError);
     });
+
+    test('closing reports a failed echo restore after releasing the input, '
+        'and the question stays unavailable', () async {
+      final t = _Terminal();
+      final session = t.open(accessible: true);
+      final answer = session.text('Password', sensitive: true);
+      await t.settle();
+      expect(t.input.echoMode, isFalse);
+      final restore = StateError('echo restore failed');
+      t.input.failEchoRestore = restore;
+
+      await expectLater(session.close(), throwsA(same(restore)));
+      expect(await answer, isA<PromptUnavailable<String>>());
+      expect(t.input.cancels, 1, reason: 'the input is released once');
+      expect(t.interruptListeners, 0);
+      expect(() => session.text('Again'), throwsStateError);
+      await session.close();
+      expect(t.input.cancels, 1);
+    });
+
+    test('closing reports the first failure when releasing the input fails '
+        'too', () async {
+      final t = _Terminal();
+      final session = t.open(accessible: true);
+      final answer = session.text('Password', sensitive: true);
+      await t.settle();
+      final restore = StateError('echo restore failed');
+      t.input
+        ..failEchoRestore = restore
+        ..failCancel = StateError('cancel failed');
+
+      await expectLater(session.close(), throwsA(same(restore)));
+      expect(await answer, isA<PromptUnavailable<String>>());
+      expect(t.input.cancels, 1);
+    });
+
+    test('closing reports a failed input release', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final answer = session.text('Name');
+      await t.settle();
+      final cancel = StateError('cancel failed');
+      t.input.failCancel = cancel;
+
+      await expectLater(session.close(), throwsA(same(cancel)));
+      expect(await answer, isA<PromptUnavailable<String>>());
+      expect(t.input.cancels, 1);
+      expect(t.input.lineMode, isTrue);
+      expect(t.input.echoMode, isTrue);
+    });
   });
 
   group('session', () {
@@ -1054,8 +1104,15 @@ final class _Sink implements StringSink {
 final class _FakeInput implements StdinInputSource {
   final _bytes = StreamController<List<int>>();
   int listens = 0;
+  int cancels = 0;
   bool cancelled = false;
   StateError? failModeChange;
+
+  /// Thrown when echo is turned back on.
+  StateError? failEchoRestore;
+
+  /// The error cancelling the input completes with.
+  StateError? failCancel;
   // The session under test owns and cancels it; this keeps a handle to see
   // whether it is paused.
   // ignore: cancel_subscriptions
@@ -1088,13 +1145,20 @@ final class _FakeInput implements StdinInputSource {
   set echoMode(bool value) {
     final failure = failModeChange;
     if (failure != null && !value) throw failure;
+    final restore = failEchoRestore;
+    if (restore != null && value) throw restore;
     _echoMode = value;
   }
 
   @override
   StreamSubscription<List<int>> listen(void Function(List<int>) onData) {
     listens++;
-    _bytes.onCancel = () => cancelled = true;
+    _bytes.onCancel = () {
+      cancels++;
+      cancelled = true;
+      final failure = failCancel;
+      if (failure != null) return Future<void>.error(failure);
+    };
     return _subscription = _bytes.stream.listen(onData);
   }
 
