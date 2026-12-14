@@ -405,6 +405,52 @@ void main() {
       app.dispose();
     }
   });
+
+  test('components demo lands on a fresh frame after each resize', () async {
+    // A resize must leave no stale cells and no layout from the old size:
+    // the frame after a transition equals a fresh start at the new size.
+    const sizes = [(80, 24), (100, 30), (120, 40), (80, 24)];
+    Future<List<String>> freshFrame(int width, int height) async {
+      final app = createTuiTestApp(
+        const ComponentsDemoApp(),
+        width: width,
+        height: height,
+      );
+      try {
+        await _settle(app);
+        app.mockInput.pressCtrl('s'); // Hold the spinner on one frame.
+        await _settle(app);
+        return _cellRows(app);
+      } finally {
+        app.dispose();
+      }
+    }
+
+    final (startWidth, startHeight) = sizes.first;
+    final app = createTuiTestApp(
+      const ComponentsDemoApp(),
+      width: startWidth,
+      height: startHeight,
+    );
+    try {
+      await _settle(app);
+      app.mockInput.pressCtrl('s');
+      await _settle(app);
+      for (final (width, height) in sizes.skip(1)) {
+        app.resize(width, height);
+        await _settle(app);
+        final resized = _cellRows(app);
+        expect(resized, hasLength(height));
+        expect(
+          resized,
+          await freshFrame(width, height),
+          reason: 'after resizing to ${width}x$height',
+        );
+      }
+    } finally {
+      app.dispose();
+    }
+  });
 }
 
 /// The package name in the table's first body row, immediately under the
@@ -429,4 +475,20 @@ Future<void> _settle(TuiTestApp app) async {
   await Future<void>.delayed(Duration.zero);
   await Future<void>.delayed(Duration.zero);
   app.pumpFrame();
+}
+
+/// Each row of the frame as its characters, colors, and attributes.
+List<String> _cellRows(TuiTestApp app) {
+  final frame = app.captureFrame();
+  return [
+    for (var y = 0; y < frame.height; y++)
+      [
+        for (var x = 0; x < frame.width; x++)
+          () {
+            final cell = frame.getCell(x, y);
+            return '${cell.char}|${cell.foreground}|${cell.background}|'
+                '${cell.attributes}';
+          }(),
+      ].join(' '),
+  ];
 }
