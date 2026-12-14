@@ -491,12 +491,12 @@ class DiffView extends StatefulWidget {
 }
 
 final class _DiffViewState extends State<DiffView>
-    with FocusNodeOwnerStateMixin<DiffView> {
+    with
+        FocusNodeOwnerStateMixin<DiffView>,
+        HighlightedTextStateMixin<DiffView> {
   late ScrollController _scrollController;
   late bool _ownsScrollController;
   late _DiffPresentation _presentation;
-  List<StyledTextRange> _syntax = const <StyledTextRange>[];
-  int _highlightGeneration = 0;
   TextSelection? _selection;
   bool _dragging = false;
   int? _pendingHunk;
@@ -653,45 +653,14 @@ final class _DiffViewState extends State<DiffView>
     super.dispose();
   }
 
-  void _refreshHighlights() {
-    final generation = ++_highlightGeneration;
-    _syntax = const <StyledTextRange>[];
-    FutureOr<List<StyledTextRange>> result;
-    try {
-      result = widget.highlighter.highlight(
-        _presentation.text,
-        language: widget.language,
-      );
-    } on Object catch (error, stackTrace) {
-      _highlightFailed(generation, error, stackTrace);
-      return;
-    }
-    if (result is Future<List<StyledTextRange>>) {
-      result.then(
-        (ranges) => _acceptHighlights(generation, ranges),
-        onError: (Object error, StackTrace stackTrace) =>
-            _highlightFailed(generation, error, stackTrace),
-      );
-    } else {
-      _acceptHighlights(generation, result);
-    }
-  }
+  @override
+  HighlightErrorCallback? get onHighlightError => widget.onHighlightError;
 
-  void _acceptHighlights(int generation, List<StyledTextRange> ranges) {
-    if (!mounted || generation != _highlightGeneration) return;
-    try {
-      final validated = validateStyledTextRanges(_presentation.text, ranges);
-      setState(() => _syntax = validated);
-    } on Object catch (error, stackTrace) {
-      _highlightFailed(generation, error, stackTrace);
-    }
-  }
-
-  void _highlightFailed(int generation, Object error, StackTrace stackTrace) {
-    if (!mounted || generation != _highlightGeneration) return;
-    setState(() => _syntax = const <StyledTextRange>[]);
-    widget.onHighlightError?.call(error, stackTrace);
-  }
+  void _refreshHighlights() => refreshHighlights(
+    _presentation.text,
+    widget.highlighter,
+    widget.language,
+  );
 
   void _retainFocusAcrossRendererChange() {
     var current = context.owner.focusManager.primaryFocus;
@@ -780,7 +749,7 @@ final class _DiffViewState extends State<DiffView>
     onDraggingChanged: _setDragging,
     onCopy: widget.onCopy,
     child: DocumentView(
-      text: _presentation.span(theme, _syntax),
+      text: _presentation.span(theme, highlightRanges),
       plainText: _presentation.text,
       wrap: widget.wrap,
       selectable: widget.selectable,
@@ -822,7 +791,7 @@ final class _DiffViewState extends State<DiffView>
   ) {
     final plainText = _presentation.text.substring(row.start, row.end);
     final defaultRow = DocumentView(
-      text: _presentation.spanForRow(row, theme, _syntax),
+      text: _presentation.spanForRow(row, theme, highlightRanges),
       plainText: plainText,
       wrap: widget.wrap,
       selectable: widget.selectable,

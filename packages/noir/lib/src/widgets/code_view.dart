@@ -127,14 +127,15 @@ class CodeView extends StatefulWidget {
   State<CodeView> createState() => _CodeViewState();
 }
 
-final class _CodeViewState extends State<CodeView> {
-  List<StyledTextRange> _ranges = const <StyledTextRange>[];
-  int _highlightGeneration = 0;
+final class _CodeViewState extends State<CodeView>
+    with HighlightedTextStateMixin<CodeView> {
+  @override
+  HighlightErrorCallback? get onHighlightError => widget.onHighlightError;
 
   @override
   void initState() {
     super.initState();
-    _refreshHighlights();
+    refreshHighlights(widget.code, widget.highlighter, widget.language);
   }
 
   @override
@@ -143,53 +144,8 @@ final class _CodeViewState extends State<CodeView> {
     if (widget.code != oldWidget.code ||
         widget.language != oldWidget.language ||
         !identical(widget.highlighter, oldWidget.highlighter)) {
-      _refreshHighlights();
+      refreshHighlights(widget.code, widget.highlighter, widget.language);
     }
-  }
-
-  void _refreshHighlights() {
-    final generation = ++_highlightGeneration;
-    _ranges = const <StyledTextRange>[];
-    FutureOr<List<StyledTextRange>> result;
-    try {
-      result = widget.highlighter.highlight(
-        widget.code,
-        language: widget.language,
-      );
-    } on Object catch (error, stackTrace) {
-      _handleHighlightFailure(generation, error, stackTrace);
-      return;
-    }
-    if (result is Future<List<StyledTextRange>>) {
-      result.then(
-        (ranges) => _acceptHighlights(generation, ranges),
-        onError: (Object error, StackTrace stackTrace) {
-          _handleHighlightFailure(generation, error, stackTrace);
-        },
-      );
-    } else {
-      _acceptHighlights(generation, result);
-    }
-  }
-
-  void _acceptHighlights(int generation, List<StyledTextRange> ranges) {
-    if (!mounted || generation != _highlightGeneration) return;
-    try {
-      final validated = validateStyledTextRanges(widget.code, ranges);
-      setState(() => _ranges = validated);
-    } on Object catch (error, stackTrace) {
-      _handleHighlightFailure(generation, error, stackTrace);
-    }
-  }
-
-  void _handleHighlightFailure(
-    int generation,
-    Object error,
-    StackTrace stackTrace,
-  ) {
-    if (!mounted || generation != _highlightGeneration) return;
-    setState(() => _ranges = const <StyledTextRange>[]);
-    widget.onHighlightError?.call(error, stackTrace);
   }
 
   @override
@@ -197,7 +153,7 @@ final class _CodeViewState extends State<CodeView> {
     final theme = Theme.of(context);
     final baseStyle = widget.style ?? TextStyle(color: theme.text);
     return DocumentView(
-      text: _spanFor(widget.code, baseStyle, _ranges),
+      text: _spanFor(widget.code, baseStyle, highlightRanges),
       plainText: widget.code,
       wrap: widget.wrap,
       selectable: widget.selectable,
@@ -214,6 +170,74 @@ final class _CodeViewState extends State<CodeView> {
       onCopy: widget.onCopy,
       onVisibleLineChanged: widget.onVisibleLineChanged,
     );
+  }
+}
+
+/// Runs a [CodeHighlighter] over a view's text and keeps the newest valid
+/// result, for the views that show highlighted code.
+///
+/// Each [refreshHighlights] starts a new request and shows the text plain
+/// until it answers. Only the newest request may change [highlightRanges]
+/// or report a failure, so a slow answer for text that has since been
+/// replaced, or one that arrives after the view is gone, is dropped. A
+/// failure, whether the highlighter throws, its future fails, or its ranges
+/// do not fit the text, leaves the text plain and is passed to
+/// [onHighlightError] once.
+@internal
+mixin HighlightedTextStateMixin<T extends StatefulWidget> on State<T> {
+  List<StyledTextRange> _highlightRanges = const <StyledTextRange>[];
+  int _highlightGeneration = 0;
+
+  /// The validated ranges of the newest answered request, or none.
+  List<StyledTextRange> get highlightRanges => _highlightRanges;
+
+  /// The callback the widget currently names for a failed highlight.
+  HighlightErrorCallback? get onHighlightError;
+
+  /// Asks [highlighter] for the ranges of [text] in [language].
+  void refreshHighlights(
+    String text,
+    CodeHighlighter highlighter,
+    String? language,
+  ) {
+    final generation = ++_highlightGeneration;
+    _highlightRanges = const <StyledTextRange>[];
+    FutureOr<List<StyledTextRange>> result;
+    try {
+      result = highlighter.highlight(text, language: language);
+    } on Object catch (error, stackTrace) {
+      _highlightFailed(generation, error, stackTrace);
+      return;
+    }
+    if (result is Future<List<StyledTextRange>>) {
+      result.then(
+        (ranges) => _acceptHighlights(generation, text, ranges),
+        onError: (Object error, StackTrace stackTrace) =>
+            _highlightFailed(generation, error, stackTrace),
+      );
+    } else {
+      _acceptHighlights(generation, text, result);
+    }
+  }
+
+  void _acceptHighlights(
+    int generation,
+    String text,
+    List<StyledTextRange> ranges,
+  ) {
+    if (!mounted || generation != _highlightGeneration) return;
+    try {
+      final validated = validateStyledTextRanges(text, ranges);
+      setState(() => _highlightRanges = validated);
+    } on Object catch (error, stackTrace) {
+      _highlightFailed(generation, error, stackTrace);
+    }
+  }
+
+  void _highlightFailed(int generation, Object error, StackTrace stackTrace) {
+    if (!mounted || generation != _highlightGeneration) return;
+    setState(() => _highlightRanges = const <StyledTextRange>[]);
+    onHighlightError?.call(error, stackTrace);
   }
 }
 
