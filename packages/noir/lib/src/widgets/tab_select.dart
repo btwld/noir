@@ -470,9 +470,25 @@ final class _RenderTabSelect<T> extends RenderBox implements MouseCursorTarget {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    // Tabs, underline, description, and arrows are each placed against the
+    // box edges, so a box narrower than one tab or shorter than its rows would
+    // put them on a neighbor's cells. Nothing is painted without a cell, and
+    // everything else is clipped to this box.
+    if (size.width <= 0 || size.height <= 0) return;
     final origin = offset + Offset(x, y);
+    context.canvas.save();
+    try {
+      context.canvas.clipRect(origin & size);
+      _paintContent(context, origin);
+    } finally {
+      context.canvas.restore();
+    }
+  }
+
+  void _paintContent(PaintingContext context, Offset origin) {
+    final canvas = context.canvas;
     if (_backgroundColor case final background?) {
-      context.canvas.fillRect(origin & size, background);
+      canvas.fillRect(origin & size, background);
     }
     var left = 0;
     for (var index = 0; index < _metrics.visibleTabs; index++) {
@@ -480,20 +496,20 @@ final class _RenderTabSelect<T> extends RenderBox implements MouseCursorTarget {
       final width = _metrics.visibleWidths[index];
       final selected = actual == _selectedIndex;
       if (selected) {
-        context.canvas.fillRect(
+        canvas.fillRect(
           Rect.fromLTWH(origin.dx + left, origin.dy, width, 1),
           _selectedBackgroundColor,
         );
       }
       final label = _truncate(_options[actual].name, math.max(0, width - 2));
-      context.canvas.drawText(
+      canvas.drawText(
         label,
         Offset(origin.dx + left + 1, origin.dy),
         selected ? _selectedTextColor : _color,
         attributes: selected ? _selectedTextAttributes : 0,
       );
       if (selected && _showUnderline && size.height > 1) {
-        context.canvas.drawText(
+        canvas.drawText(
           List<String>.filled(width, '▬').join(),
           Offset(origin.dx + left, origin.dy + 1),
           _selectedTextColor,
@@ -504,7 +520,7 @@ final class _RenderTabSelect<T> extends RenderBox implements MouseCursorTarget {
     if (_showDescription && _options.isNotEmpty) {
       final row = _showUnderline ? 2 : 1;
       if (row < size.height) {
-        context.canvas.drawText(
+        canvas.drawText(
           _truncate(
             _options[_selectedIndex].description ?? '',
             math.max(0, size.width - 2),
@@ -516,10 +532,10 @@ final class _RenderTabSelect<T> extends RenderBox implements MouseCursorTarget {
     }
     if (_showScrollArrows && _options.length > _metrics.visibleTabs) {
       if (_metrics.scrollOffset > 0) {
-        context.canvas.drawText(Icons.chevronLeft, origin, _descriptionColor);
+        canvas.drawText(Icons.chevronLeft, origin, _descriptionColor);
       }
       if (_metrics.scrollOffset + _metrics.visibleTabs < _options.length) {
-        context.canvas.drawText(
+        canvas.drawText(
           Icons.chevronRight,
           Offset(origin.dx + size.width - 1, origin.dy),
           _descriptionColor,
