@@ -160,7 +160,7 @@ void main() {
       };
 
       for (final entry in contents.entries) {
-        for (var columns = 1; columns <= 100; columns++) {
+        for (var columns = 1; columns <= 120; columns++) {
           final session = _Session.start(entry.value, columns: columns);
           try {
             session.pump();
