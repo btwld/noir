@@ -38,10 +38,10 @@ void main() {
         continue;
       }
 
-      if (name == 'inline_progress.dart') {
-        // An inline host draws one row beside the program's own output and
-        // never calls runTuiApp, so there is no drive-mode session to attach
-        // to. test/example/inline_progress_test.dart covers this entrypoint.
+      if (name == 'inline_progress.dart' || name == 'new_project.dart') {
+        // An inline host and a prompt session draw beside the program's own
+        // output and never call runTuiApp, so there is no drive-mode session
+        // to attach to. Their own tests under test/example/ cover them.
         continue;
       }
 
