@@ -38,12 +38,7 @@ final class _StdinModeLease {
       source.echoMode = false;
       source.lineMode = false;
     } on Object catch (error, stackTrace) {
-      try {
-        lease.restore();
-      } on Object {
-        // The acquisition failure remains primary after rollback is attempted.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [lease.restore]);
     }
     return lease;
   }
@@ -155,12 +150,7 @@ class StdinInputDriver {
       _sub = _source.listen(_onBytes);
     } on Object catch (error, stackTrace) {
       _modeLease = null;
-      try {
-        lease.restore();
-      } on Object {
-        // The listen failure remains primary after rollback is attempted.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [lease.restore]);
     }
     return true;
   }

@@ -132,11 +132,10 @@ final class InlineHost implements Disposable {
       _resizeSubscription = _watch(resizes);
     } on Object catch (error, stackTrace) {
       _disposed = true;
-      if (binding != null) {
-        _quietly(binding.dispose);
-      }
-      _quietly(renderer.dispose);
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [
+        ?binding?.dispose,
+        renderer.dispose,
+      ]);
     }
   }
 

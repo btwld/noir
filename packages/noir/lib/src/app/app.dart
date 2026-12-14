@@ -63,15 +63,10 @@ TuiApp runTuiApp(
         exitCodeSink: host.handleAppExit,
         onMounted: host.start,
       );
-    } on Object {
-      try {
-        // The binding borrows its renderer from this host, so mount rollback
-        // must also release the host's renderer and any started keep-alive.
-        host.dispose();
-      } on Object {
-        // The startup failure remains primary after every cleanup attempt.
-      }
-      rethrow;
+    } on Object catch (error, stackTrace) {
+      // The binding borrows its renderer from this host, so mount rollback
+      // must also release the host's renderer and any started keep-alive.
+      rethrowAfterCleanup(error, stackTrace, [host.dispose]);
     }
   }
   if (headless && enableMouse) {
@@ -107,13 +102,8 @@ TuiApp _mount(
     }
     onMounted?.call(handle);
     return handle;
-  } on Object {
-    try {
-      handle.dispose();
-    } on Object {
-      // Preserve the mount or activation failure after attempting all cleanup.
-    }
-    rethrow;
+  } on Object catch (error, stackTrace) {
+    rethrowAfterCleanup(error, stackTrace, [handle.dispose]);
   }
 }
 

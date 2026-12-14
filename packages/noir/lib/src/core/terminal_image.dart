@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import '../ffi/bindings.dart';
 import '../ffi/types.dart';
 import '../foundation/disposable.dart';
+import '../foundation/first_error.dart';
 
 /// Decodes [data] through injected [bindings] for ownership tests.
 @internal
@@ -301,13 +302,10 @@ final class TerminalImage implements Disposable {
         throw TerminalImageException.fromStatus(infoResult.status);
       }
       return TerminalImage._(bindings, handle, _decodeInfo(infoResult.fields));
-    } on Object {
-      try {
-        bindings.imageDestroy(handle);
-      } on Object {
-        // The creation failure remains the one reported.
-      }
-      rethrow;
+    } on Object catch (error, stackTrace) {
+      rethrowAfterCleanup(error, stackTrace, [
+        () => bindings.imageDestroy(handle),
+      ]);
     }
   }
 

@@ -205,31 +205,21 @@ final class TuiBinding {
         owner.setRenderer(sessionRenderer);
       }
     } on Object catch (error, stackTrace) {
-      void rollback(void Function() action) {
-        try {
-          action();
-        } on Object {
-          // The construction failure remains primary after rollback.
-        }
-      }
-
-      if (scheduler != null) {
-        rollback(scheduler.dispose);
-      }
-      if (owner != null && renderView != null) {
-        rollback(() => owner!.clearRootRenderObject(renderView!));
-      }
-      if (inputDispatcher != null) {
-        rollback(() => inputDispatcher!.setEventDispatch(null));
-      }
-      if (owner != null) {
-        rollback(owner.clearRenderer);
-        rollback(owner.dispose);
-      }
-      if (session != null) {
-        rollback(session.close);
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      final builtScheduler = scheduler;
+      final builtOwner = owner;
+      final builtRenderView = renderView;
+      final builtDispatcher = inputDispatcher;
+      final builtSession = session;
+      rethrowAfterCleanup(error, stackTrace, [
+        ?builtScheduler?.dispose,
+        if (builtOwner != null && builtRenderView != null)
+          () => builtOwner.clearRootRenderObject(builtRenderView),
+        if (builtDispatcher != null)
+          () => builtDispatcher.setEventDispatch(null),
+        ?builtOwner?.clearRenderer,
+        ?builtOwner?.dispose,
+        ?builtSession?.close,
+      ]);
     }
   }
 
@@ -295,12 +285,7 @@ final class TuiBinding {
       WidgetInspectorService.instance.registerRoot(root);
       _scheduler.scheduleFrame();
     } on Object catch (error, stackTrace) {
-      try {
-        dispose();
-      } on Object {
-        // The mount failure remains primary after rollback is attempted.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [dispose]);
     }
   }
 

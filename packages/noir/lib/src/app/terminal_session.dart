@@ -159,12 +159,7 @@ class TerminalSession {
       _installSignalHandlers();
       _installResizeHandler();
     } on Object catch (error, stackTrace) {
-      try {
-        close();
-      } on Object {
-        // The acquisition failure remains primary after rollback is attempted.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [close]);
     }
   }
 

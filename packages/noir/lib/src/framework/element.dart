@@ -156,14 +156,9 @@ abstract class Element {
     try {
       newChild.mount(parentForNewChild, parentForNewChild.owner);
     } on Object catch (error, stackTrace) {
-      if (newChild.mounted) {
-        try {
-          newChild.unmount();
-        } on Object {
-          // The mount failure remains primary after rollback is attempted.
-        }
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [
+        if (newChild.mounted) newChild.unmount,
+      ]);
     }
     return newChild;
   }

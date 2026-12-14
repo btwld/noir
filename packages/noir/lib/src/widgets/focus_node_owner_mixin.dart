@@ -1,3 +1,4 @@
+import '../foundation/first_error.dart';
 import '../framework/focus_manager.dart';
 import '../framework/widget.dart';
 
@@ -88,17 +89,12 @@ mixin FocusNodeOwnerStateMixin<T extends StatefulWidget> on State<T> {
       // Fired before the old node is destroyed so subclasses can still detach
       // listeners and attachments from it.
       onFocusNodeReplaced(old);
-    } on Object {
+    } on Object catch (error, stackTrace) {
       _focusNode = old;
       _ownsFocusNode = oldOwned;
-      if (supplied == null) {
-        try {
-          candidate.dispose();
-        } on Object {
-          // The hook failure remains primary after rollback is attempted.
-        }
-      }
-      rethrow;
+      rethrowAfterCleanup(error, stackTrace, [
+        if (supplied == null) candidate.dispose,
+      ]);
     }
     if (oldOwned) {
       old.dispose();
