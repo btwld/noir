@@ -107,8 +107,8 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
       expect(frame.toLines()[0], contains('@@ -1,2 +1,2 @@ method'));
       expect(frame.toLines()[2], contains('-old'));
       expect(frame.toLines()[3], contains('+new'));
-      expect(frame.getBackgroundColor(0, 2).toHex(), '#380f0fff');
-      expect(frame.getBackgroundColor(0, 3).toHex(), '#0d331aff');
+      expect(frame.getBackgroundColor(0, 2).toHex(), '#2c1415ff');
+      expect(frame.getBackgroundColor(0, 3).toHex(), '#0f2711ff');
     } finally {
       capture.dispose();
     }
@@ -169,8 +169,8 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
       DiffView(document: const UnifiedDiffParser().parse(_patch)),
     );
     expect(unified.getBackgroundColor(39, 1).toHex(), surface);
-    expect(unified.getBackgroundColor(39, 2).toHex(), '#380f0fff');
-    expect(unified.getBackgroundColor(39, 3).toHex(), '#0d331aff');
+    expect(unified.getBackgroundColor(39, 2).toHex(), '#2c1415ff');
+    expect(unified.getBackgroundColor(39, 3).toHex(), '#0f2711ff');
 
     // The default row under a row builder paints the same fill up to the
     // scrollbar column that the row-builder viewport reserves.
@@ -180,8 +180,8 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
         rowBuilder: (context, file, hunk, line, defaultRow) => defaultRow,
       ),
     );
-    expect(built.getBackgroundColor(38, 2).toHex(), '#380f0fff');
-    expect(built.getBackgroundColor(38, 3).toHex(), '#0d331aff');
+    expect(built.getBackgroundColor(38, 2).toHex(), '#2c1415ff');
+    expect(built.getBackgroundColor(38, 3).toHex(), '#0f2711ff');
 
     // A wrapped addition fills every visual row it occupies.
     final wrapped = BufferCapture(width: 20, height: 5);
@@ -195,9 +195,9 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
     );
     expect(frame.toLines()[3], startsWith('+abcdefghijklmnopqrs'));
     expect(frame.toLines()[4], startsWith('tuvwxyz'));
-    expect(frame.getBackgroundColor(19, 2).toHex(), '#380f0fff');
-    expect(frame.getBackgroundColor(19, 3).toHex(), '#0d331aff');
-    expect(frame.getBackgroundColor(19, 4).toHex(), '#0d331aff');
+    expect(frame.getBackgroundColor(19, 2).toHex(), '#2c1415ff');
+    expect(frame.getBackgroundColor(19, 3).toHex(), '#0f2711ff');
+    expect(frame.getBackgroundColor(19, 4).toHex(), '#0f2711ff');
     expect(frame.getBackgroundColor(19, 1).toHex(), surface);
   });
 
@@ -217,9 +217,9 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
     // The deletion half fills through its padding up to the divider, the
     // divider stays plain, and the addition half fills to the last column.
     expect(frame.toLines()[2][21], '│');
-    expect(frame.getBackgroundColor(19, 2).toHex(), '#380f0fff');
+    expect(frame.getBackgroundColor(19, 2).toHex(), '#2c1415ff');
     expect(frame.getBackgroundColor(21, 2).toHex(), surface);
-    expect(frame.getBackgroundColor(59, 2).toHex(), '#0d331aff');
+    expect(frame.getBackgroundColor(59, 2).toHex(), '#0f2711ff');
     expect(frame.getBackgroundColor(59, 1).toHex(), surface);
   });
 
@@ -241,12 +241,12 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
         frame.getForegroundColor(4, 2).toHex(),
         ThemeData.dark.danger.toHex(),
       );
-      expect(frame.getBackgroundColor(4, 2).toHex(), '#380f0fff');
+      expect(frame.getBackgroundColor(4, 2).toHex(), '#2c1415ff');
       expect(
         frame.getForegroundColor(27, 2).toHex(),
         ThemeData.dark.success.toHex(),
       );
-      expect(frame.getBackgroundColor(27, 2).toHex(), '#0d331aff');
+      expect(frame.getBackgroundColor(27, 2).toHex(), '#0f2711ff');
     } finally {
       capture.dispose();
     }
@@ -284,9 +284,9 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
     expect(frame.getChar(columnWidth + 4, 2), cluster);
 
     final surface = ThemeData.dark.surface.toHex();
-    expect(frame.getBackgroundColor(columnWidth - 1, 2).toHex(), '#380f0fff');
+    expect(frame.getBackgroundColor(columnWidth - 1, 2).toHex(), '#2c1415ff');
     expect(frame.getBackgroundColor(dividerColumn, 2).toHex(), surface);
-    expect(frame.getBackgroundColor(columnWidth + 3, 2).toHex(), '#0d331aff');
+    expect(frame.getBackgroundColor(columnWidth + 3, 2).toHex(), '#0f2711ff');
   });
 
   test('row builder default preserves syntax and diff backgrounds', () {
@@ -303,7 +303,7 @@ diff --git "a/lib/path with space-\303\244.dart" "b/lib/path with space-\303\244
       final oldX = frame.toLines()[2].indexOf('old');
       expect(oldX, greaterThanOrEqualTo(0));
       expect(frame.getForegroundColor(oldX, 2), Color.magenta);
-      expect(frame.getBackgroundColor(oldX, 2).toHex(), '#380f0fff');
+      expect(frame.getBackgroundColor(oldX, 2).toHex(), '#2c1415ff');
     } finally {
       capture.dispose();
     }

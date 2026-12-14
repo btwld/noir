@@ -1027,14 +1027,23 @@ TextStyle _styleForKind(_DiffPresentationKind kind, ThemeData theme) =>
       _DiffPresentationKind.context => TextStyle(color: theme.text),
       _DiffPresentationKind.addition => TextStyle(
         color: theme.success,
-        backgroundColor: const Color(0.05, 0.2, 0.1),
+        backgroundColor: _rowTint(theme, theme.success),
       ),
       _DiffPresentationKind.deletion => TextStyle(
         color: theme.danger,
-        backgroundColor: const Color(0.22, 0.06, 0.06),
+        backgroundColor: _rowTint(theme, theme.danger),
       ),
       _DiffPresentationKind.marker => TextStyle(color: theme.warning),
     };
+
+/// The fill behind a changed row: [status] mixed into the theme's surface.
+///
+/// Derived from the palette rather than fixed, the tint stays a light wash
+/// on a light palette and a dark one on a dark palette, and the row's
+/// status text keeps at least a 4.5:1 contrast ratio on it in both built-in
+/// palettes. The `+` and `-` prefixes carry the change without color.
+Color _rowTint(ThemeData theme, Color status) =>
+    Color.lerp(theme.surface, status, 0.15);
 
 enum _DiffPresentationKind { header, context, addition, deletion, marker }
 

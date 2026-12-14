@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:noir/noir.dart';
 import 'package:test/test.dart';
 
+import '../helpers/buffer_capture.dart';
+
 /// Both built-in palettes keep every token readable against what it is
 /// drawn on, by the WCAG contrast ratio: 4.5:1 for text, 3:1 for the parts
 /// of a control that are not text.
@@ -71,6 +73,40 @@ void main() {
         );
       });
 
+      test('a diff tints its changed rows and keeps them readable', () {
+        final capture = BufferCapture(width: 24, height: 6);
+        addTearDown(capture.dispose);
+        final frame = capture.capture(
+          Theme(
+            data: palette,
+            child: DiffView(
+              document: const UnifiedDiffParser().parse(
+                '--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-old line\n+new line\n',
+              ),
+            ),
+          ),
+        );
+        for (final (row, status) in [
+          ('-old line', palette.danger),
+          ('+new line', palette.success),
+        ]) {
+          final at = frame.findText(row).single;
+          final foreground = frame.getForegroundColor(at.x, at.y);
+          final tint = frame.getBackgroundColor(at.x, at.y);
+          expect(foreground, _near(status), reason: row);
+          expect(
+            _contrast(foreground, tint),
+            greaterThanOrEqualTo(4.5),
+            reason: '$row text on its tint',
+          );
+          expect(
+            _contrast(tint, palette.surface),
+            greaterThan(1.1),
+            reason: '$row is tinted',
+          );
+        }
+      });
+
       test('borders separate regions without competing with text', () {
         final ratio = _contrast(palette.border, palette.surface);
         expect(ratio, greaterThan(1.4));
@@ -85,6 +121,12 @@ void main() {
     expect(_luminance(ThemeData.dark.surface), lessThan(0.05));
   });
 }
+
+/// [color] as a buffer stores it, in 8-bit channels.
+Matcher _near(Color color) => isA<Color>()
+    .having((c) => c.r, 'r', closeTo(color.r, 1 / 255))
+    .having((c) => c.g, 'g', closeTo(color.g, 1 / 255))
+    .having((c) => c.b, 'b', closeTo(color.b, 1 / 255));
 
 double _contrast(Color a, Color b) {
   final la = _luminance(a);

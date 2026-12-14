@@ -400,11 +400,11 @@ void main() {
       final addition = expanded.findText("return 'after';").single;
       expect(
         expanded.getBackgroundColor(deletion.x, deletion.y).toHex(),
-        '#380f0fff',
+        '#2c1415ff',
       );
       expect(
         expanded.getBackgroundColor(addition.x, addition.y).toHex(),
-        '#0d331aff',
+        '#0f2711ff',
       );
 
       harness.backend
@@ -478,11 +478,11 @@ void main() {
         final addition = permissionFrame.findText("return 'after';").single;
         expect(
           permissionFrame.getBackgroundColor(deletion.x, deletion.y).toHex(),
-          '#380f0fff',
+          '#2c1415ff',
         );
         expect(
           permissionFrame.getBackgroundColor(addition.x, addition.y).toHex(),
-          '#0d331aff',
+          '#0f2711ff',
         );
 
         harness.app.mockInput
