@@ -77,5 +77,60 @@ void main() {
       expect(host.capture(), shown);
       expect(field.selection.baseOffset, 2);
     });
+
+    // An unclipped stack lets the editor sit wherever it is positioned, so
+    // no ancestor clip stands between its caret and the frame's edges.
+    for (final (top, visible) in [(5, false), (-1, false), (2, true)]) {
+      final where = visible ? 'inside' : 'outside';
+      test('a $name positioned $where an unclipped frame, at row $top, '
+          '${visible ? 'shows' : 'shows no'} caret', () async {
+        final field = TextEditingController(text: 'ab');
+        addTearDown(field.dispose);
+        final node = FocusNode();
+        addTearDown(node.dispose);
+        final host = DriverHost.create(width: 12, height: 3);
+        addTearDown(host.dispose);
+        final app = mountTuiAppForTesting(
+          host.binding,
+          Stack(
+            clip: false,
+            children: [
+              const Text('top'),
+              Positioned(
+                top: top,
+                left: 0,
+                width: 6,
+                height: 1,
+                child: Focus(focusNode: node, child: editor(field)),
+              ),
+            ],
+          ),
+          exitCodeSink: (_) {},
+        );
+        addTearDown(app.dispose);
+        host.binding.debugFlushFrame();
+        node.children.single.requestFocus();
+        await Future<void>.delayed(Duration.zero);
+        host.binding.debugFlushFrame(const Duration(milliseconds: 8));
+
+        final cursor = host.binding.buildOwner.cursorController;
+        final captured = host.capture()['cursor']! as Map<String, Object?>;
+        expect(node.children.single.hasFocus, isTrue);
+        if (visible) {
+          expect(cursor.isVisible, isTrue);
+          expect((cursor.x, cursor.y), (2, top));
+          expect(captured, containsPair('visible', true));
+          expect(captured, containsPair('x', 2));
+          expect(captured, containsPair('y', top));
+        } else {
+          expect(
+            cursor.isVisible,
+            isFalse,
+            reason: 'the binding shows a caret at (${cursor.x}, ${cursor.y})',
+          );
+          expect(captured, containsPair('visible', false));
+        }
+      });
+    }
   }
 }

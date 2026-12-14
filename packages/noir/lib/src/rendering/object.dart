@@ -127,6 +127,20 @@ final class PaintingContext {
   }
 }
 
+/// Whether a cell painted at [cell] through [context] would show: inside the
+/// frame being painted, when [PaintingContext.cellMetrics] gives its size,
+/// and inside the clip the canvas applies. An editor publishes its terminal
+/// cursor only on such a cell, so an unclipped ancestor that positions it
+/// outside the frame cannot show a caret there.
+@internal
+bool paintingContextShowsCell(PaintingContext context, Offset cell) {
+  if (cell.dx < 0 || cell.dy < 0) return false;
+  final frame = context.cellMetrics;
+  if (frame.columns > 0 && cell.dx >= frame.columns) return false;
+  if (frame.rows > 0 && cell.dy >= frame.rows) return false;
+  return tuiCanvasClipContains(context.canvas, cell);
+}
+
 /// Owns render-object layout and paint invalidation for the current tree.
 final class PipelineOwner {
   /// Creates a pipeline owner.
