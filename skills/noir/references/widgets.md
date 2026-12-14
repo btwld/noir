@@ -535,6 +535,8 @@ const ProgressBar({
 
 One-cell animated glyph. Animates while mounted; remove it when the work
 ends. `SpinnerFrames.dots` needs Braille; `SpinnerFrames.line` is ASCII.
+An empty frame list or a non-positive interval throws `ArgumentError`. The
+spinner copies its frames, so mutating the list later has no effect.
 
 ```dart
 const Spinner({
