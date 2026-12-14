@@ -19,6 +19,7 @@ import '../render/geometry.dart';
 import '../rendering/flex.dart';
 import 'container.dart';
 import 'focus_node_owner_mixin.dart';
+import 'layout_builder.dart';
 import 'list_view.dart';
 import 'overlay.dart' show WidgetBuilder;
 import 'row_column.dart';
@@ -136,6 +137,10 @@ class Autocomplete<T> extends StatefulWidget {
   final bool autofocus;
 
   /// Maximum number of ready option rows painted at once. Must be at least 1.
+  ///
+  /// A parent that bounds the height, such as a `SizedBox` or `Expanded`,
+  /// and is too short for this many rows under the field shrinks the list to
+  /// the rows that remain. A plain `Column` child is unbounded.
   final int maxOptionsHeight;
 
   /// Whether the ready list reserves a scroll-indicator gutter.
@@ -313,26 +318,45 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
     ),
   );
 
-  Widget _buildPresentation(BuildContext context) => switch (widget.status) {
-    AutocompleteStatus.idle => const SizedBox.shrink(),
-    AutocompleteStatus.loading => _buildStatus(
-      context,
-      widget.loadingBuilder,
-      'Loading…',
-    ),
-    AutocompleteStatus.empty => _buildStatus(
-      context,
-      widget.emptyBuilder,
-      'No options.',
-    ),
-    AutocompleteStatus.error => _buildStatus(
-      context,
-      widget.errorBuilder,
-      'Options unavailable.',
-    ),
-    AutocompleteStatus.ready => ListView(
-      itemCount: widget.options.length,
-      height: math.min(widget.options.length, widget.maxOptionsHeight),
+  /// Option rows that fit under the field's row: [Autocomplete.maxOptionsHeight]
+  /// at most, fewer when the parent offers less.
+  int _optionRows(BoxConstraints constraints) {
+    final available = constraints.maxHeight;
+    if (available == null) return widget.maxOptionsHeight;
+    return math.max(0, math.min(widget.maxOptionsHeight, available - 1));
+  }
+
+  Widget _buildPresentation(BuildContext context, int optionRows) =>
+      switch (widget.status) {
+        AutocompleteStatus.idle => const SizedBox.shrink(),
+        AutocompleteStatus.loading => _buildStatus(
+          context,
+          widget.loadingBuilder,
+          'Loading…',
+        ),
+        AutocompleteStatus.empty => _buildStatus(
+          context,
+          widget.emptyBuilder,
+          'No options.',
+        ),
+        AutocompleteStatus.error => _buildStatus(
+          context,
+          widget.errorBuilder,
+          'Options unavailable.',
+        ),
+        AutocompleteStatus.ready => _buildOptions(optionRows),
+      };
+
+  Widget _buildOptions(int optionRows) {
+    // The list can rebuild from its own state before the enclosing
+    // LayoutBuilder runs again during layout, still holding the count taken
+    // here. Its rows read this list, never a newer one from the caller, and
+    // a row the caller has since removed from it in place builds nothing.
+    final options = widget.options;
+    final optionBuilder = widget.optionBuilder;
+    return ListView(
+      itemCount: options.length,
+      height: math.min(optionRows, options.length),
       selectedIndex: _highlightedIndex,
       showScrollIndicator: widget.showScrollIndicator,
       backgroundColor: Color.transparent,
@@ -340,10 +364,11 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
       focusNode: _optionsFocusNode,
       onChanged: _setHighlighted,
       onSelect: _select,
-      itemBuilder: (context, index, selected) =>
-          widget.optionBuilder(context, widget.options[index], selected),
-    ),
-  };
+      itemBuilder: (context, index, selected) => index < options.length
+          ? optionBuilder(context, options[index], selected)
+          : const SizedBox.shrink(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -361,24 +386,31 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
                 (intent, context) => _dismiss(),
               ),
         },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextInput(
-              controller: widget.controller,
-              placeholder: widget.placeholder,
-              backgroundColor: widget.inputBackgroundColor,
-              focusNode: focusNode,
-              autofocus: widget.autofocus,
-              onChanged: widget.onChanged,
-              onSubmit: () => _select(_highlightedIndex),
-            ),
-            if (_hasPresentation)
-              Container(
-                color: widget.optionsBackgroundColor ?? palette.surfaceVariant,
-                child: _buildPresentation(context),
+        // The field keeps its row. A parent too short for
+        // [Autocomplete.maxOptionsHeight] rows under it bounds the option
+        // list to the rows that remain, so the highlight scrolls within
+        // rows that are actually shown.
+        child: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextInput(
+                controller: widget.controller,
+                placeholder: widget.placeholder,
+                backgroundColor: widget.inputBackgroundColor,
+                focusNode: focusNode,
+                autofocus: widget.autofocus,
+                onChanged: widget.onChanged,
+                onSubmit: () => _select(_highlightedIndex),
               ),
-          ],
+              if (_hasPresentation)
+                Container(
+                  color:
+                      widget.optionsBackgroundColor ?? palette.surfaceVariant,
+                  child: _buildPresentation(context, _optionRows(constraints)),
+                ),
+            ],
+          ),
         ),
       ),
     );

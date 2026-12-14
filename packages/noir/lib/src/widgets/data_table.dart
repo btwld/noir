@@ -18,6 +18,7 @@ import 'align.dart';
 import 'container.dart';
 import 'flexible.dart';
 import 'icons.dart';
+import 'layout_builder.dart';
 import 'list_view.dart';
 import 'pointer_listener.dart';
 import 'row_column.dart';
@@ -133,6 +134,11 @@ class DataTable extends StatefulWidget {
   final DataTableCellBuilder cellBuilder;
 
   /// Rows of terminal height for the whole table, header included.
+  ///
+  /// A parent that bounds the height to fewer rows, such as a `SizedBox` or
+  /// `Expanded`, shrinks the table to the rows it offers: the header keeps
+  /// its row and the body window takes the rest. A plain `Column` child is
+  /// unbounded and keeps this height.
   final int height;
 
   /// Blank cells between adjacent columns, so a right-aligned column never
@@ -240,12 +246,22 @@ class _DataTableState extends State<DataTable> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    // A parent shorter than [DataTable.height] bounds the table: the header
+    // keeps its row and the body window takes what remains, so the highlight
+    // scrolls within rows that are actually shown.
+    builder: (context, constraints) => _buildTable(
+      context,
+      math.min(widget.height, constraints.maxHeight ?? widget.height),
+    ),
+  );
+
+  Widget _buildTable(BuildContext context, int height) {
     final theme = Theme.maybeOf(context);
     final palette = theme ?? ThemeData.dark;
     // The header costs one row; the rest is body. No spacer — a one-cell
     // Divider under the header reads as an empty bar, not a rule.
-    final bodyHeight = math.max(0, widget.height - 1);
+    final bodyHeight = math.max(0, height - 1);
 
     Widget headerRow = _columnedRow([
       for (var i = 0; i < widget.columns.length; i++) _headerCell(i, palette),
@@ -279,10 +295,16 @@ class _DataTableState extends State<DataTable> {
           selectedBackgroundColor: widget.selectedBackgroundColor,
           onChanged: widget.onChanged,
           onSelect: widget.onSelect,
-          itemBuilder: (context, row, selected) => _columnedRow([
-            for (var i = 0; i < widget.columns.length; i++)
-              _aligned(i, widget.cellBuilder(context, row, i)),
-          ]),
+          // The body can rebuild from its own state before the enclosing
+          // LayoutBuilder hands it this table's row count during layout. A
+          // row the caller has since removed builds nothing rather than
+          // asking the caller's builder for it.
+          itemBuilder: (context, row, selected) => row < widget.rowCount
+              ? _columnedRow([
+                  for (var i = 0; i < widget.columns.length; i++)
+                    _aligned(i, widget.cellBuilder(context, row, i)),
+                ])
+              : const SizedBox.shrink(),
         ),
       ],
     );

@@ -289,11 +289,10 @@ void main() {
 
           controller.select('root');
           await _settle(app);
-          expect(
-            selections,
-            ['child', 'root'],
-            reason: 'external controller changes do not report as user input',
-          );
+          expect(selections, [
+            'child',
+            'root',
+          ], reason: 'external controller changes do not report as user input');
         } finally {
           app.dispose();
           controller.dispose();
@@ -643,6 +642,53 @@ void main() {
         controller.dispose();
       }
     });
+  });
+
+  test('a short parent bounds the window so the selection stays '
+      'visible', () async {
+    final controller = TreeViewController<String>(
+      roots: [
+        for (var i = 0; i < 10; i++)
+          TreeNode<String>.leaf(id: 'n$i', value: 'Node $i'),
+      ],
+    );
+    final app = createTuiTestApp(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 3,
+            child: TreeView<String>(
+              controller: controller,
+              itemBuilder: _labelBuilder,
+              autofocus: true,
+              showScrollIndicator: true,
+            ),
+          ),
+          const Text('below'),
+        ],
+      ),
+      width: 16,
+      height: 5,
+    );
+    try {
+      await _settle(app);
+      for (var i = 0; i < 4; i++) {
+        app.mockInput.pressArrow(ArrowDirection.down);
+        await _settle(app);
+      }
+      expect(controller.selectedId, 'n4');
+      final frame = app.captureFrame();
+      final lines = frame.toLines();
+      // The default eight-row window shrinks to the three rows offered, so
+      // the window follows the selection and the arrow marks the last row.
+      expect(lines[2], contains('Node 4'));
+      expect(frame.getChar(15, 2), '▼');
+      expect(lines[3].trim(), 'below');
+    } finally {
+      app.dispose();
+      controller.dispose();
+    }
   });
 }
 
