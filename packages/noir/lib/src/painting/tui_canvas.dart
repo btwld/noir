@@ -94,6 +94,22 @@ void commitTuiCanvas(Buffer buffer, TuiCanvas canvas) {
   _openTuiCompositor.commit(buffer, recorder._finish());
 }
 
+/// Whether a cell drawn at [cell] on [canvas] now would survive the clip
+/// the canvas applies, so an editor publishes its terminal cursor only where
+/// its own paint can show.
+///
+/// A canvas that is not the framework recorder reports no clip.
+@internal
+bool tuiCanvasClipContains(TuiCanvas canvas, Offset cell) {
+  if (canvas is! _TuiCanvasRecorder) return true;
+  final clip = canvas._clip;
+  return clip == null ||
+      (cell.dx >= clip.left &&
+          cell.dx < clip.right &&
+          cell.dy >= clip.top &&
+          cell.dy < clip.bottom);
+}
+
 final _openTuiCompositor = _OpenTuiCompositor();
 
 final class _TuiCanvasRecorder implements TuiCanvas {

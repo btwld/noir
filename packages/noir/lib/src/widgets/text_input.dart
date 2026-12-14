@@ -12,6 +12,7 @@ import '../framework/build_context.dart';
 import '../framework/focus_manager.dart';
 import '../framework/shortcuts.dart';
 import '../framework/widget.dart';
+import '../painting/tui_canvas.dart' show tuiCanvasClipContains;
 import '../render/geometry.dart';
 import '../rendering/box.dart';
 import '../rendering/object.dart';
@@ -437,13 +438,19 @@ class RenderTextInput extends RenderBox {
         cursorCol += _clusterCells(visibleClusters[i], masked: masked);
       }
       final cursorX = targetX + cursorCol;
-      _cursorController.showCursor(
-        this,
-        cursorX,
-        targetY,
-        style: _cursorStyle,
-        color: _cursorColor,
-      );
+      // A caret clipped away, as when an overflowing parent cuts this field
+      // off, would show on a cell the field never painted.
+      if (tuiCanvasClipContains(canvas, Offset(cursorX, targetY))) {
+        _cursorController.showCursor(
+          this,
+          cursorX,
+          targetY,
+          style: _cursorStyle,
+          color: _cursorColor,
+        );
+      } else {
+        _cursorController.hideCursorFor(this);
+      }
     } else {
       _cursorController.hideCursorFor(this);
     }

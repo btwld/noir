@@ -18,6 +18,7 @@ import '../framework/shortcuts.dart';
 import '../framework/widget.dart';
 import '../painting/text_layout.dart';
 import '../painting/text_span.dart';
+import '../painting/tui_canvas.dart' show tuiCanvasClipContains;
 import '../render/geometry.dart';
 import '../rendering/box.dart';
 import '../rendering/object.dart';
@@ -789,10 +790,16 @@ class RenderTextArea extends RenderBox {
           ? width - 1
           : cursor.cell;
       final cursorCol = cursorCell - effectiveScrollCell;
+      // A caret clipped away, as when an overflowing parent cuts this area
+      // off, would show on a cell the area never painted.
       if (cursorRow >= 0 &&
           cursorRow < height &&
           cursorCol >= 0 &&
-          cursorCol < width) {
+          cursorCol < width &&
+          tuiCanvasClipContains(
+            canvas,
+            Offset(originX + cursorCol, originY + cursorRow),
+          )) {
         _cursorController.showCursor(
           this,
           originX + cursorCol,
