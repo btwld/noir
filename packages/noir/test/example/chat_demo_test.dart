@@ -265,6 +265,49 @@ void main() {
     );
 
     test(
+      'a failed notice is marked in the gutter, not by color alone',
+      () async {
+        final snapshot = AgentSessionSnapshot(
+          sessionId: 'failed-notice',
+          model: 'sonnet',
+          permissionMode: AgentPermissionMode.review,
+          entries: const [
+            AgentSnapshotEntry(
+              id: 'ok',
+              kind: AgentSnapshotEntryKind.notice,
+              text: 'Session resumed',
+            ),
+            AgentSnapshotEntry(
+              id: 'failed',
+              kind: AgentSnapshotEntryKind.notice,
+              text: 'Backend stream failed',
+              failed: true,
+            ),
+          ],
+        );
+        final backend = ReplayAgentBackend(
+          snapshots: {'failed-notice': snapshot},
+        );
+        final controller = AgentSessionController(backend: backend);
+        await controller.start();
+        await controller.loadSession('failed-notice');
+        final harness = await _ChatHarness.create(
+          backend: backend,
+          controller: controller,
+          width: 80,
+          height: 24,
+        );
+        addTearDown(harness.close);
+
+        final frame = harness.app.captureFrame();
+        final failed = frame.findText('Backend stream failed').single;
+        expect(frame.getChar(failed.x - 2, failed.y), '✗');
+        final ok = frame.findText('Session resumed').single;
+        expect(frame.getChar(ok.x - 2, ok.y), ' ');
+      },
+    );
+
+    test(
       'the continuous transcript scrolls and keeps no left border',
       () async {
         final snapshot = AgentSessionSnapshot(
