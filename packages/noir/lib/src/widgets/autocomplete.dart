@@ -140,7 +140,10 @@ class Autocomplete<T> extends StatefulWidget {
   ///
   /// A parent that bounds the height, such as a `SizedBox` or `Expanded`,
   /// and is too short for this many rows under the field shrinks the list to
-  /// the rows that remain. A plain `Column` child is unbounded.
+  /// the rows that remain. A plain `Column` child is unbounded. A parent that
+  /// leaves no row under the field shows no option: Tab does not reach the
+  /// list, Enter in the field selects nothing, focus the list held returns to
+  /// the field, and the field keeps editing.
   final int maxOptionsHeight;
 
   /// Whether the ready list reserves a scroll-indicator gutter.
@@ -178,6 +181,13 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
   late FocusNode _optionsFocusNode;
   late bool _ownsOptionsFocusNode;
   var _highlightedIndex = 0;
+
+  /// Whether the last layout left a row for the options under the field.
+  ///
+  /// The list is built only then, so its focus node is attached, and so Tab
+  /// can reach it, only while an option is on screen. Selection from the
+  /// field checks this too, so nothing selects an option nobody can see.
+  var _optionsVisible = false;
 
   @override
   FocusNode? get widgetFocusNode => widget.focusNode;
@@ -274,7 +284,12 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
 
   void _scheduleOptionsFocus() {
     scheduleMicrotask(() {
-      if (mounted && _isReady) _requestFocus(_optionsFocusNode);
+      if (!mounted) return;
+      if (_isReady && _optionsFocusNode.isAttached) {
+        _requestFocus(_optionsFocusNode);
+      } else {
+        _requestFocus(focusNode);
+      }
     });
   }
 
@@ -291,7 +306,10 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
   }
 
   KeyEventResult _select(int index) {
-    if (!_isReady || index < 0 || index >= widget.options.length) {
+    if (!_isReady ||
+        !_optionsVisible ||
+        index < 0 ||
+        index >= widget.options.length) {
       return KeyEventResult.ignored;
     }
     widget.onSelected(widget.options[index]);
@@ -348,6 +366,14 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
       };
 
   Widget _buildOptions(int optionRows) {
+    _optionsVisible = optionRows > 0;
+    if (!_optionsVisible) {
+      // No row is left under the field. A list with nothing on screen
+      // would still take focus and select, so there is none, and focus it
+      // held goes back to the field, which keeps editing.
+      if (_optionsFocusNode.hasFocus) _scheduleFieldFocus();
+      return const SizedBox.shrink();
+    }
     // The list can rebuild from its own state before the enclosing
     // LayoutBuilder runs again during layout, still holding the count taken
     // here. Its rows read this list, never a newer one from the caller, and
@@ -391,26 +417,33 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
         // list to the rows that remain, so the highlight scrolls within
         // rows that are actually shown.
         child: LayoutBuilder(
-          builder: (context, constraints) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextInput(
-                controller: widget.controller,
-                placeholder: widget.placeholder,
-                backgroundColor: widget.inputBackgroundColor,
-                focusNode: focusNode,
-                autofocus: widget.autofocus,
-                onChanged: widget.onChanged,
-                onSubmit: () => _select(_highlightedIndex),
-              ),
-              if (_hasPresentation)
-                Container(
-                  color:
-                      widget.optionsBackgroundColor ?? palette.surfaceVariant,
-                  child: _buildPresentation(context, _optionRows(constraints)),
+          builder: (context, constraints) {
+            // Set again by the option list, when it is built with a row.
+            _optionsVisible = false;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextInput(
+                  controller: widget.controller,
+                  placeholder: widget.placeholder,
+                  backgroundColor: widget.inputBackgroundColor,
+                  focusNode: focusNode,
+                  autofocus: widget.autofocus,
+                  onChanged: widget.onChanged,
+                  onSubmit: () => _select(_highlightedIndex),
                 ),
-            ],
-          ),
+                if (_hasPresentation)
+                  Container(
+                    color:
+                        widget.optionsBackgroundColor ?? palette.surfaceVariant,
+                    child: _buildPresentation(
+                      context,
+                      _optionRows(constraints),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
