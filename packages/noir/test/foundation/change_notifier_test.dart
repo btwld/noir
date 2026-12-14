@@ -67,7 +67,7 @@ void main() {
       expect(events, ['first', 'first', 'third']);
     });
 
-    test('reports every listener failure and continues the snapshot', () {
+    test('reports every listener failure to its zone and continues', () {
       final notifier = ChangeNotifier();
       final log = <String>[];
       final reports = <(Object, StackTrace, Zone)>[];
@@ -79,19 +79,6 @@ void main() {
       final boundaryValue = Object();
       late Zone notificationZone;
 
-      notifier
-        ..addListener(() => log.add('ordinary-1'))
-        ..addListener(() {
-          log.add('throw-1');
-          Error.throwWithStackTrace(firstError, firstStack);
-        })
-        ..addListener(() => log.add('ordinary-2'))
-        ..addListener(() {
-          log.add('throw-2');
-          Error.throwWithStackTrace(secondError, secondStack);
-        })
-        ..addListener(() => log.add('final'));
-
       notificationZone = Zone.current.fork(
         zoneValues: {boundaryKey: boundaryValue},
         specification: ZoneSpecification(
@@ -101,7 +88,22 @@ void main() {
           },
         ),
       );
-      notificationZone.runGuarded(notifier.notifyListeners);
+      // Listeners belong to the zone they are added in.
+      notificationZone.run(
+        () => notifier
+          ..addListener(() => log.add('ordinary-1'))
+          ..addListener(() {
+            log.add('throw-1');
+            Error.throwWithStackTrace(firstError, firstStack);
+          })
+          ..addListener(() => log.add('ordinary-2'))
+          ..addListener(() {
+            log.add('throw-2');
+            Error.throwWithStackTrace(secondError, secondStack);
+          })
+          ..addListener(() => log.add('final')),
+      );
+      notifier.notifyListeners();
 
       expect(log, [
         'ordinary-1',
@@ -144,15 +146,14 @@ void main() {
         }
       }
 
-      notifier
-        ..addListener(mutator)
-        ..addListener(pending)
-        ..addListener(pending)
-        ..addListener(survivor);
-
       runZonedGuarded(
         () {
-          notifier.notifyListeners();
+          notifier
+            ..addListener(mutator)
+            ..addListener(pending)
+            ..addListener(pending)
+            ..addListener(survivor)
+            ..notifyListeners();
           log.add('second-pass');
           notifier.notifyListeners();
         },
@@ -162,10 +163,10 @@ void main() {
         },
       );
 
+      // The removed registration is skipped at once; the added one waits.
       expect(log, [
         'mutator',
         'report',
-        'pending',
         'pending',
         'survivor',
         'second-pass',
@@ -188,7 +189,7 @@ void main() {
       final outerStack = StackTrace.fromString('outer listener stack');
       var inNestedNotification = false;
 
-      notifier
+      void register() => notifier
         ..addListener(() {
           if (inNestedNotification) {
             log.add('inner-entry');
@@ -214,10 +215,18 @@ void main() {
           ),
         );
 
-      runZonedGuarded(notifier.notifyListeners, (error, stackTrace) {
-        reports.add((error, stackTrace));
-        log.add(identical(error, innerError) ? 'report-inner' : 'report-outer');
-      });
+      runZonedGuarded(
+        () {
+          register();
+          notifier.notifyListeners();
+        },
+        (error, stackTrace) {
+          reports.add((error, stackTrace));
+          log.add(
+            identical(error, innerError) ? 'report-inner' : 'report-outer',
+          );
+        },
+      );
 
       expect(log, [
         'outer-enter',

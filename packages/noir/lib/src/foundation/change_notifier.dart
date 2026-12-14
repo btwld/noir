@@ -4,10 +4,16 @@ import 'package:meta/meta.dart';
 
 import 'disposable.dart';
 import 'listenable.dart';
+import 'owned_callback.dart';
 
 /// Default [Listenable] implementation backed by a listener list.
+///
+/// A listener belongs to the [Zone] it was added in, as a stream listener
+/// does: it runs in that zone, and a failure it throws is reported to that
+/// zone's error handler.
 class ChangeNotifier implements Listenable, Disposable {
-  final List<VoidCallback> _listeners = <VoidCallback>[];
+  final List<OwnedCallback<VoidCallback>> _listeners =
+      <OwnedCallback<VoidCallback>>[];
   bool _disposed = false;
 
   /// Whether at least one listener is registered.
@@ -18,31 +24,27 @@ class ChangeNotifier implements Listenable, Disposable {
     if (_disposed) {
       throw StateError('Cannot add a listener after dispose().');
     }
-    _listeners.add(listener);
+    _listeners.add(OwnedCallback<VoidCallback>(listener));
   }
 
   @override
   void removeListener(VoidCallback listener) {
-    _listeners.remove(listener);
+    removeFirstOwnedCallback(_listeners, listener);
   }
 
   /// Notifies all registered listeners using a stable snapshot.
   ///
-  /// Listener failures are reported with their original stack traces to the
-  /// [Zone] in which this notification invocation began. A failure does not
-  /// prevent later listeners that remain eligible in the snapshot from
-  /// running.
+  /// Each listener runs in the [Zone] it was added in. A failure is reported
+  /// with its original stack trace to that zone, and does not prevent later
+  /// listeners that remain registered from running. A listener removed
+  /// during the notification is skipped, and one added during it waits for
+  /// the next notification.
   void notifyListeners() {
     if (_listeners.isEmpty) return;
-    final reportingZone = Zone.current;
-    final localListeners = List<VoidCallback>.from(_listeners);
-    for (final listener in localListeners) {
-      if (_listeners.contains(listener)) {
-        try {
-          listener();
-        } on Object catch (error, stackTrace) {
-          reportingZone.handleUncaughtError(error, stackTrace);
-        }
+    final snapshot = List<OwnedCallback<VoidCallback>>.of(_listeners);
+    for (final registration in snapshot) {
+      if (_listeners.contains(registration)) {
+        registration.zone.runGuarded(registration.callback);
       }
     }
   }

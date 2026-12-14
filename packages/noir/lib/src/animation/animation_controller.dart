@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../foundation/first_error.dart';
+import '../foundation/owned_callback.dart';
 import 'animation.dart';
 import 'ticker.dart';
 
@@ -95,8 +96,8 @@ class AnimationController extends Animation<double> {
   }
 
   late final Ticker _ticker = vsync.createTicker(_tick, debugLabel: debugLabel);
-  final List<AnimationStatusListener> _statusListeners =
-      <AnimationStatusListener>[];
+  final List<OwnedCallback<AnimationStatusListener>> _statusListeners =
+      <OwnedCallback<AnimationStatusListener>>[];
 
   double _value;
   AnimationStatus _status;
@@ -278,12 +279,12 @@ class AnimationController extends Animation<double> {
     if (_disposed) {
       throw StateError('Cannot add a status listener after dispose().');
     }
-    _statusListeners.add(listener);
+    _statusListeners.add(OwnedCallback<AnimationStatusListener>(listener));
   }
 
   @override
   void removeStatusListener(AnimationStatusListener listener) {
-    _statusListeners.remove(listener);
+    removeFirstOwnedCallback(_statusListeners, listener);
   }
 
   @override
@@ -362,17 +363,15 @@ class AnimationController extends Animation<double> {
       return;
     }
     _status = newStatus;
-    final reportingZone = Zone.current;
-    final listeners = List<AnimationStatusListener>.from(_statusListeners);
-    for (final listener in listeners) {
-      if (!_statusListeners.contains(listener)) {
+    // Each listener runs, and reports a failure, in the zone it was added in.
+    final snapshot = List<OwnedCallback<AnimationStatusListener>>.of(
+      _statusListeners,
+    );
+    for (final registration in snapshot) {
+      if (!_statusListeners.contains(registration)) {
         continue;
       }
-      try {
-        listener(newStatus);
-      } on Object catch (error, stackTrace) {
-        reportingZone.handleUncaughtError(error, stackTrace);
-      }
+      registration.zone.runUnaryGuarded(registration.callback, newStatus);
     }
   }
 

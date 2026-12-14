@@ -83,16 +83,6 @@ void main() {
       final reports = <(Object, StackTrace, Zone)>[];
       final boundaryMarker = Object();
 
-      controller
-        ..addStatusListener((status) {
-          if (status != AnimationStatus.completed) return;
-          log.add('throwing');
-          Error.throwWithStackTrace(listenerError, listenerStack);
-        })
-        ..addStatusListener((status) {
-          if (status == AnimationStatus.completed) log.add('later');
-        });
-
       late Future<void> run;
       late Zone notificationZone;
       notificationZone = Zone.current.fork(
@@ -106,6 +96,16 @@ void main() {
       );
 
       notificationZone.runGuarded(() {
+        // Status listeners belong to the zone they are added in.
+        controller
+          ..addStatusListener((status) {
+            if (status != AnimationStatus.completed) return;
+            log.add('throwing');
+            Error.throwWithStackTrace(listenerError, listenerStack);
+          })
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.completed) log.add('later');
+          });
         run = controller.forward(from: 0);
         scheduler
           ..handleFrame(Duration.zero)
@@ -134,18 +134,6 @@ void main() {
     var frameRequests = 0;
 
     scheduler.setFrameCallback(() => frameRequests++);
-    final throwingTicker = scheduler.createTicker((_) {
-      log.add('throwing');
-      Error.throwWithStackTrace(tickerError, tickerStack);
-    });
-    final siblingTicker = scheduler.createTicker((_) => log.add('sibling'));
-    addTearDown(throwingTicker.dispose);
-    addTearDown(siblingTicker.dispose);
-
-    throwingTicker.start();
-    siblingTicker.start();
-    frameRequests = 0;
-
     late Zone frameZone;
     frameZone = Zone.current.fork(
       specification: ZoneSpecification(
@@ -155,7 +143,22 @@ void main() {
         },
       ),
     );
-    frameZone.runGuarded(() => scheduler.handleFrame(Duration.zero));
+    // A ticker belongs to the zone it is created in.
+    final throwingTicker = frameZone.run(
+      () => scheduler.createTicker((_) {
+        log.add('throwing');
+        Error.throwWithStackTrace(tickerError, tickerStack);
+      }),
+    );
+    final siblingTicker = scheduler.createTicker((_) => log.add('sibling'));
+    addTearDown(throwingTicker.dispose);
+    addTearDown(siblingTicker.dispose);
+
+    throwingTicker.start();
+    siblingTicker.start();
+    frameRequests = 0;
+
+    scheduler.handleFrame(Duration.zero);
 
     expect(log, ['throwing', 'reported', 'sibling']);
     expect(reports, hasLength(1));
