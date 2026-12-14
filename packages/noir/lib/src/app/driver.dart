@@ -34,6 +34,8 @@ import 'dart:io' as io;
 import 'package:meta/meta.dart';
 
 import '../core/buffer.dart';
+import '../core/color.dart';
+import '../core/cursor.dart';
 import '../core/input.dart';
 import '../core/renderer.dart';
 import '../core/stdin_input_driver.dart';
@@ -102,11 +104,16 @@ final class DriverHost {
   DriverHost._({
     required TuiBinding binding,
     required Renderer renderer,
+    required Renderer presented,
+    required Renderer Function(int width, int height) createFrameRenderer,
     required StdinInputDriver inputDriver,
     required Stream<List<int>>? parentLink,
     required void Function(int exitCode) exitProcess,
   }) : _binding = binding,
        _renderer = renderer,
+       _presented = presented,
+       _createFrameRenderer = createFrameRenderer,
+       _presentedCursor = _cursorState(binding.buildOwner.cursorController),
        _inputDriver = inputDriver,
        _parentLink = parentLink,
        _exitProcess = exitProcess;
@@ -120,18 +127,32 @@ final class DriverHost {
   /// the whole session. The renderer is injected rather than owned by the
   /// binding's session, so this host disposes it.
   ///
+  /// Captures read a copy of the last frame the host presented, kept in a
+  /// second testing renderer that never renders either, so a frame that
+  /// fails while it paints into the binding's renderer leaves the last
+  /// presented frame in place. That copy is the only renderer an ordinary
+  /// frame uses beyond the binding's; see [_present].
+  ///
   /// When [parentLink] is given, [start] watches it, and its end or failure
   /// means the driver that launched this app is gone: the host then shuts
   /// down as [quit] does. Data on it is ignored.
+  ///
+  /// [createFrameRenderer] creates the host's own renderers: the presented
+  /// copy, its replacement after a resize, and the one-shot renderer of a
+  /// frame that shows an image. It defaults to a testing renderer.
   factory DriverHost.create({
     required int width,
     required int height,
     Stream<List<int>>? parentLink,
     @visibleForTesting void Function(int exitCode)? exitProcess,
+    @visibleForTesting
+    Renderer Function(int width, int height)? createFrameRenderer,
   }) {
-    final renderer = Renderer.create(width, height, testing: true)
-      ..setAutoFlush(false);
+    final createFrame = createFrameRenderer ?? _createTestingRenderer;
+    final renderer = Renderer.create(width, height, testing: true);
+    Renderer? presented;
     try {
+      presented = createFrame(width, height);
       // Frames run from scheduler timers, never before this returns.
       late final DriverHost host;
       final binding = createDriveTuiBinding(
@@ -140,9 +161,14 @@ final class DriverHost {
         renderer: renderer,
         endFrame: (painted) => host._present(painted),
       );
+      // Before the first frame, a capture shows the blank frame the binding
+      // starts from.
+      _copyFrame(renderer.nextBuffer, presented.nextBuffer);
       return host = DriverHost._(
         binding: binding,
         renderer: renderer,
+        presented: presented,
+        createFrameRenderer: createFrame,
         // Never started: a driven process has no terminal stdin to lease. It
         // exists so injected bytes reach the app through the same ANSI parser
         // a real terminal session feeds.
@@ -151,14 +177,19 @@ final class DriverHost {
         exitProcess: exitProcess ?? io.exit,
       );
     } on Object catch (error, stackTrace) {
-      try {
-        renderer.dispose();
-      } on Object {
-        // The construction failure remains primary after rollback.
+      for (final owned in [?presented, renderer]) {
+        try {
+          owned.dispose();
+        } on Object {
+          // The construction failure remains primary after rollback.
+        }
       }
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
+
+  static Renderer _createTestingRenderer(int width, int height) =>
+      Renderer.create(width, height, testing: true);
 
   static const Duration _keepAliveInterval = Duration(milliseconds: 50);
   static const Duration _stabilityPollInterval = Duration(milliseconds: 25);
@@ -173,11 +204,19 @@ final class DriverHost {
 
   final TuiBinding _binding;
   final Renderer _renderer;
+  final Renderer Function(int width, int height) _createFrameRenderer;
   final StdinInputDriver _inputDriver;
   final Stream<List<int>>? _parentLink;
   final void Function(int exitCode) _exitProcess;
   Timer? _keepAlive;
   StreamSubscription<List<int>>? _parentWatch;
+
+  /// A copy of the last presented frame, which a failed frame never
+  /// touches. See [_present].
+  Renderer _presented;
+
+  /// The cursor as the last presented frame left it.
+  Map<String, Object?> _presentedCursor;
 
   /// A renderer of its own for the last presented frame when that frame
   /// showed an image, and null otherwise. See [_present].
@@ -227,7 +266,10 @@ final class DriverHost {
     };
   }
 
-  /// Snapshots the last rendered frame in the requested [format].
+  /// Snapshots the last presented frame in the requested [format].
+  ///
+  /// A frame that throws while it paints or presents is never presented, so
+  /// the capture still shows the frame before it, with that frame's cursor.
   ///
   /// `lines` is present for both formats because both walk the same cells;
   /// [DriverCaptureFormat.cells] adds the per-cell `rows` a client needs to
@@ -437,16 +479,34 @@ final class DriverHost {
         'width and height must be positive',
       );
     }
-    _binding.handleResize(width, height);
+    final shown = _presented.nextBuffer;
+    // Created first, so a failure here leaves the session as it was.
+    final replacement = shown.width == width && shown.height == height
+        ? null
+        : _createFrameRenderer(width, height);
+    try {
+      _binding.handleResize(width, height);
+    } on Object catch (error, stackTrace) {
+      _disposeAfterFailure(replacement);
+      Error.throwWithStackTrace(error, stackTrace);
+    }
     final applied = _renderer.nextBuffer;
-    final shown = _imageFrame?.debugCurrentBuffer;
-    if (shown != null &&
-        (shown.width != applied.width || shown.height != applied.height)) {
-      // A presented image frame keeps the old size until the repaint
-      // replaces it; report the resized frame, as a frame without an image
-      // does. A resize to the size already shown repaints nothing, so the
-      // image frame then stays.
-      _releaseImageFrame();
+    if (replacement != null &&
+        applied.width == width &&
+        applied.height == height) {
+      // The binding dropped its frame along with the old size, so until the
+      // repaint a capture shows the blank resized frame rather than the old
+      // one, image or not. A resize to the size already shown repaints
+      // nothing, so the presented frame then stays.
+      _copyFrame(applied, replacement.nextBuffer);
+      final previous = _presented;
+      _presented = replacement;
+      FirstErrorRecorder()
+        ..attempt(_releaseImageFrame)
+        ..attempt(previous.dispose)
+        ..rethrowFirst();
+    } else {
+      replacement?.dispose();
     }
     final buffer = _presentedFrame;
     return <String, Object?>{
@@ -522,6 +582,7 @@ final class DriverHost {
       ..attempt(_inputDriver.stop)
       ..attempt(_binding.dispose)
       ..attempt(_releaseImageFrame)
+      ..attempt(_presented.dispose)
       ..attempt(_renderer.dispose)
       ..rethrowFirst();
   }
@@ -530,46 +591,98 @@ final class DriverHost {
   @visibleForTesting
   Renderer? get debugImageFrame => _imageFrame;
 
-  /// The last frame the binding painted, or the blank frame before the first.
+  /// The renderer holding the copy of the last presented frame.
+  @visibleForTesting
+  Renderer get debugPresentedFrame => _presented;
+
+  /// The last frame the host presented, or the blank frame before the first.
   ///
-  /// Drive mode presents a frame by leaving it in the renderer's frame
-  /// buffer, which nothing clears until the next frame that paints. Captures
-  /// run between frames, never during one, so they read a whole frame. A
-  /// frame that showed an image is read from its own renderer instead.
+  /// The binding paints each frame into its own renderer, so a frame that
+  /// fails part way through leaves that buffer half painted. Captures read
+  /// the copy [_present] keeps instead, and a frame that showed an image
+  /// from its own renderer. Captures run between frames, never during one.
   Buffer get _presentedFrame =>
-      _imageFrame?.debugCurrentBuffer ?? _renderer.nextBuffer;
+      _imageFrame?.debugCurrentBuffer ?? _presented.nextBuffer;
 
   /// Presents the frame the binding just [painted], if it painted one.
+  ///
+  /// The binding calls this only after a frame built, laid out, and painted
+  /// without an error, and counts the frame only when this returns. So the
+  /// presented cells, cursor, image, and frame count change together: each
+  /// fallible step comes before the first change, and a failure leaves the
+  /// last presented frame in place.
+  ///
+  /// The frame is copied into a renderer the host keeps for the session and
+  /// replaces only when the size changes. Drive mode clears each frame to an
+  /// opaque color, and every cell painted over an opaque one stays opaque, so
+  /// the copy is exact.
   ///
   /// An image placement turns into the block cells a capture shows only
   /// inside a native render, and each render appends the frame's bytes to
   /// its renderer's non-terminal sink, which keeps them until the renderer is
-  /// destroyed. So a frame that shows an image is copied into a renderer of
-  /// its own and rendered there once, and that renderer is destroyed when the
-  /// next frame is presented: at most one frame's bytes are ever held.
+  /// destroyed. So a frame that shows an image is also copied into a
+  /// renderer of its own and rendered there once, and that renderer is
+  /// destroyed when the next frame is presented: at most one frame's bytes
+  /// are ever held.
   void _present(Buffer? painted) {
     if (painted == null) {
       // Nothing repainted; the last presented frame still stands.
       return;
     }
-    _releaseImageFrame();
-    if (!_showsImage(painted)) {
-      return;
+    final image = _showsImage(painted) ? _renderImageFrame(painted) : null;
+    final shown = _presented.nextBuffer;
+    final Renderer? replacement;
+    try {
+      replacement =
+          shown.width == painted.width && shown.height == painted.height
+          ? null
+          : _createFrameRenderer(painted.width, painted.height);
+    } on Object catch (error, stackTrace) {
+      _disposeAfterFailure(image);
+      Error.throwWithStackTrace(error, stackTrace);
     }
-    final frame = Renderer.create(painted.width, painted.height, testing: true)
-      ..setAutoFlush(false);
+    // Copying cannot fail while both buffers are valid, and both are: the
+    // binding just painted one, and the host owns the other.
+    _copyFrame(painted, (replacement ?? _presented).nextBuffer);
+    final previousFrame = replacement == null ? null : _presented;
+    final previousImage = _imageFrame;
+    _presented = replacement ?? _presented;
+    _imageFrame = image;
+    _presentedCursor = _cursorState(_binding.buildOwner.cursorController);
+    FirstErrorRecorder()
+      ..attempt(() => previousImage?.dispose())
+      ..attempt(() => previousFrame?.dispose())
+      ..rethrowFirst();
+  }
+
+  /// Renders [painted] once in a renderer of its own, which materializes its
+  /// image placements as the block cells a capture reads.
+  Renderer _renderImageFrame(Buffer painted) {
+    final frame = _createFrameRenderer(painted.width, painted.height);
     try {
       frame.nextBuffer.drawFrameBuffer(painted, 0, 0, 0, 0, 0, 0);
       frame.render(force: true);
     } on Object catch (error, stackTrace) {
-      try {
-        frame.dispose();
-      } on Object {
-        // The presentation failure remains primary after rollback.
-      }
+      _disposeAfterFailure(frame);
       Error.throwWithStackTrace(error, stackTrace);
     }
-    _imageFrame = frame;
+    return frame;
+  }
+
+  /// Copies every cell of [frame] into [target], which has its size.
+  static void _copyFrame(Buffer frame, Buffer target) {
+    target
+      ..clear(Color.black)
+      ..drawFrameBuffer(frame, 0, 0, 0, 0, 0, 0);
+  }
+
+  /// Disposes [renderer] after a failure, which stays the one reported.
+  static void _disposeAfterFailure(Renderer? renderer) {
+    try {
+      renderer?.dispose();
+    } on Object {
+      // The failure that led here remains primary after rollback.
+    }
   }
 
   void _releaseImageFrame() {
@@ -584,17 +697,18 @@ final class DriverHost {
     'frames': _binding.debugFrameCount,
   };
 
-  Map<String, Object?> _captureCursor() {
-    final cursor = _binding.buildOwner.cursorController;
-    return <String, Object?>{
-      'visible': cursor.isVisible,
-      'x': cursor.x,
-      'y': cursor.y,
-      'style': cursor.style.name,
-      'color': cursor.color.toHex(),
-      'blinking': cursor.blinking,
-    };
-  }
+  Map<String, Object?> _captureCursor() =>
+      Map<String, Object?>.of(_presentedCursor);
+
+  static Map<String, Object?> _cursorState(CursorController cursor) =>
+      <String, Object?>{
+        'visible': cursor.isVisible,
+        'x': cursor.x,
+        'y': cursor.y,
+        'style': cursor.style.name,
+        'color': cursor.color.toHex(),
+        'blinking': cursor.blinking,
+      };
 
   /// Ends the session whose driver is gone, with the status the app last
   /// requested, 0 by default.

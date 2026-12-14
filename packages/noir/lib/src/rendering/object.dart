@@ -276,15 +276,22 @@ final class PipelineOwner {
     try {
       paintRoot(root);
     } on Object {
-      if (!_disposed && identical(root._pipelineOwner, this)) {
-        root._needsPaint = true;
-        _nodesNeedingPaint.add(root);
-      }
+      keepPaintPending(root);
       rethrow;
     } finally {
       _flushingPaint = wasFlushingPaint;
     }
     return true;
+  }
+
+  /// Leaves [root] needing paint without asking for a frame, so the next
+  /// frame paints it again: after its paint throws, or after a host fails to
+  /// present the frame [flushPaint] painted.
+  @internal
+  void keepPaintPending(RenderObject root) {
+    if (_disposed || !identical(root._pipelineOwner, this)) return;
+    root._needsPaint = true;
+    _nodesNeedingPaint.add(root);
   }
 
   /// Dispose this pipeline owner and clear pending work.

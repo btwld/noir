@@ -414,7 +414,16 @@ final class TuiBinding {
     // renderer after it, so the host may resize or dispose both from here.
     final endFrame = _endFrame;
     if (endFrame != null) {
-      endFrame(painted);
+      try {
+        endFrame(painted);
+      } on Object {
+        // The host still shows the frame before this one, so the next frame
+        // paints this one again, as after a paint that throws.
+        if (painted != null) {
+          _owner.pipelineOwner.keepPaintPending(_renderView);
+        }
+        rethrow;
+      }
     } else if (painted != null && renderer != null) {
       willPresent();
       _renderFrame(renderer);
