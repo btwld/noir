@@ -11,6 +11,7 @@ import '../core/terminal_style.dart';
 import '../foundation/change_notifier.dart'
     show validateChangeNotifierNotDisposed;
 import '../foundation/disposable.dart';
+import '../foundation/first_error.dart';
 import '../foundation/selected_text.dart';
 import '../foundation/text_selection.dart';
 import '../framework/build_context.dart';
@@ -662,19 +663,34 @@ final class _DiffViewState extends State<DiffView>
         _selection = null;
         try {
           widget.onSelectionChanged?.call(null);
-        } on Object {
+        } on Object catch (error, stackTrace) {
           // The update is rejected and the previous widget stays, so the view
-          // returns to that widget's scroll controller and document. The
-          // selection stays ended, as the listener was told.
-          if (!identical(_scrollController, previousController)) {
-            final rejected = _scrollController;
-            final rejectedOwned = _ownsScrollController;
-            _swapScrollController(previousController, owned: previouslyOwned);
-            if (rejectedOwned) rejected.dispose();
-          }
-          _presentation = previousPresentation;
-          if (highlightsRefreshed) _refreshHighlights(oldWidget);
-          rethrow;
+          // returns to that widget's document and scroll controller. The
+          // selection stays ended, as the listener was told. Each step is
+          // attempted, and the listener's failure is the one reported even
+          // when a step fails too.
+          rethrowAfterCleanup(error, stackTrace, [
+            () => _presentation = previousPresentation,
+            () {
+              if (identical(_scrollController, previousController)) return;
+              final rejected = _scrollController;
+              final rejectedOwned = _ownsScrollController;
+              // A caller controller disposed meanwhile cannot be listened to
+              // again; the view then keeps the rejected one until the next
+              // update replaces it.
+              _swapScrollController(previousController, owned: previouslyOwned);
+              if (rejectedOwned) rejected.dispose();
+            },
+            if (highlightsRefreshed)
+              () {
+                _restoring = oldWidget;
+                try {
+                  _refreshHighlights(oldWidget);
+                } finally {
+                  _restoring = null;
+                }
+              },
+          ]);
         }
       }
     }
@@ -701,7 +717,12 @@ final class _DiffViewState extends State<DiffView>
   }
 
   @override
-  HighlightErrorCallback? get onHighlightError => widget.onHighlightError;
+  HighlightErrorCallback? get onHighlightError =>
+      (_restoring ?? widget).onHighlightError;
+
+  /// The previous widget while a rejected update restores its highlights,
+  /// so a failure highlighting its document goes to its own handler.
+  DiffView? _restoring;
 
   void _refreshHighlights(DiffView configuration) => refreshHighlights(
     _presentation.text,

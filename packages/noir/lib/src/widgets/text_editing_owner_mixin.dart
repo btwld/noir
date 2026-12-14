@@ -1,4 +1,5 @@
 import '../core/input.dart';
+import '../foundation/first_error.dart';
 import '../foundation/text_editing_controller.dart';
 import '../foundation/text_selection.dart';
 import '../framework/widget.dart';
@@ -148,7 +149,10 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
     final previous = _controller;
     final previouslyOwned = _ownsController;
     var controllerChanged = false;
-    if (!identical(widgetController, oldWidgetController)) {
+    // The held controller, rather than the previous widget's, decides the
+    // swap, so an editor a rejected update left on another controller still
+    // returns to the one its widget names.
+    if (!identical(widgetController, previouslyOwned ? null : previous)) {
       _subscribe(
         _createWidgetController(),
         ownsController: widgetController == null,
@@ -162,14 +166,20 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
     }
     try {
       reconcileControllerUpdate(controllerChanged: controllerChanged);
-    } on Object {
-      if (controllerChanged) {
-        final rejected = _controller;
-        final rejectedOwned = _ownsController;
-        _subscribe(previous, ownsController: previouslyOwned);
-        if (rejectedOwned) rejected.dispose();
-      }
-      rethrow;
+    } on Object catch (error, stackTrace) {
+      // The repair's failure is the one reported, even when the previous
+      // controller cannot be listened to again because its caller disposed
+      // it. The editor then stays on the replacement, which the next update
+      // releases, and disposes it only when it owns it and has returned.
+      rethrowAfterCleanup(error, stackTrace, [
+        if (controllerChanged)
+          () {
+            final rejected = _controller;
+            final rejectedOwned = _ownsController;
+            _subscribe(previous, ownsController: previouslyOwned);
+            if (rejectedOwned) rejected.dispose();
+          },
+      ]);
     }
     if (controllerChanged && previouslyOwned) previous.dispose();
   }

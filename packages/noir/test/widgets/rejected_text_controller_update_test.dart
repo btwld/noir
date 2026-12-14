@@ -151,6 +151,67 @@ void main() {
         contains('mine!?'),
       );
     });
+
+    test('${c.name} reports the repair failure when its previous controller '
+        'cannot be restored', () async {
+      final accepted = TextEditingController(text: 'keep');
+      final rejected = TextEditingController(text: 'other');
+      final corrected = TextEditingController(text: 'fixed');
+      addTearDown(rejected.dispose);
+      addTearDown(corrected.dispose);
+      var breakSelection = true;
+      void unrepairable() {
+        // Breaks the repaired selection once, and the caller drops the
+        // controller the editor would return to.
+        if (!breakSelection) return;
+        breakSelection = false;
+        accepted.dispose();
+        rejected.text = rejected.text;
+      }
+
+      rejected.addListener(unrepairable);
+
+      final key = GlobalKey<_SwapState>();
+      final host = DriverHost.create(width: 20, height: 2);
+      addTearDown(host.dispose);
+      host.binding
+        ..runApp(_Swap(key: key, initial: c.build(accepted)))
+        ..debugFlushFrame();
+      await Future<void>.delayed(Duration.zero);
+      host.binding.debugFlushFrame();
+
+      key.currentState!.show(c.build(rejected));
+      expect(
+        () => host.binding.debugFlushFrame(),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('remained unusable'),
+          ),
+        ),
+      );
+      rejected.removeListener(unrepairable);
+
+      // Retrying the disposed controller is rejected rather than leaving the
+      // editor on the rejected one.
+      key.currentState!.show(c.build(accepted));
+      expect(() => host.binding.debugFlushFrame(), throwsStateError);
+
+      key.currentState!.show(c.build(corrected));
+      host.binding.debugFlushFrame();
+      host.binding.inputManager.dispatchPaste(PasteEvent('!'));
+      host.binding.debugFlushFrame();
+      expect(corrected.text, 'fixed!');
+      expect(rejected.text, 'other');
+      // The caller's rejected controller is released, not disposed.
+      expect(rejected.hasListeners, isFalse);
+      rejected.addListener(() {});
+      expect(
+        (host.capture()['lines']! as List<Object?>).cast<String>().first,
+        contains('fixed!'),
+      );
+    });
   }
 }
 
