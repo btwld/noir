@@ -349,8 +349,9 @@ final class TuiBinding {
   /// Before it does, the binding stops for good — disposing the tree and
   /// restoring the terminal as far as it can — in two cases:
   ///
-  /// - Presenting the frame failed. Output is broken, so keeping the tree
-  ///   alive would only fail again on the next frame.
+  /// - Presenting the frame through the binding's renderer failed. Output
+  ///   is broken, so keeping the tree alive would only fail again on the
+  ///   next frame.
   /// - The session set up the terminal with a renderer it owns, and no zone
   ///   will catch the error. An uncaught error ends the isolate, and a
   ///   process that ends in raw mode on the alternate screen leaves the
@@ -358,7 +359,9 @@ final class TuiBinding {
   ///
   /// Otherwise the binding keeps running: a guarded zone, a headless or
   /// borrowed-renderer host, or an inline host may recover, and the build
-  /// owner has kept the work the failed frame never reached.
+  /// owner has kept the work the failed frame never reached. A host that
+  /// presents frames through its end-of-frame callback owns that failure,
+  /// and the frame it did not present stays pending for the next one.
   void _drawFrame(Duration timestamp) {
     final root = _root;
     if (root == null) return;
