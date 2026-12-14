@@ -15,6 +15,24 @@ import 'box.dart';
 import 'object.dart';
 
 /// RenderObject that lays out inline spans and records text paint commands.
+///
+/// With [TextOverflow.ellipsis], every painted line that does not show all of
+/// its content ends in an ellipsis of up to three `.` cells (fewer when the
+/// box is narrower than three cells):
+///
+/// * A line wider than the box keeps the longest run of whole graphemes that
+///   leaves room for the ellipsis, followed directly by the ellipsis. A wide
+///   grapheme that would straddle that cut is dropped whole, leaving a blank
+///   cell rather than half a glyph.
+/// * When [maxLines] or the box height hides later lines, the last visible
+///   line ends with the ellipsis right after its text, cut as above if the
+///   text and the ellipsis do not both fit.
+///
+/// An ellipsized line always shows its start, and the kept text plus the
+/// ellipsis is aligned as one line. Lines that fit, above the last visible
+/// one, paint exactly as with [TextOverflow.clip]. The ellipsis takes the
+/// style of the last grapheme kept before it, or of the first grapheme cut
+/// when none is kept, falling back to the root text style on an empty line.
 class RenderParagraph extends RenderBox {
   /// Creates a render paragraph.
   RenderParagraph({
@@ -151,7 +169,6 @@ class RenderParagraph extends RenderBox {
     final absoluteX = offset.dx + x;
     final absoluteY = offset.dy + y;
     final availableWidth = size.width;
-    final textWidth = layout.maxLineWidth;
     final maxLinesLimit = _maxLinesLimit(layout);
     final linesToRender = math.min(size.height, maxLinesLimit);
     if (linesToRender <= 0) {
@@ -159,13 +176,28 @@ class RenderParagraph extends RenderBox {
     }
 
     final paintedLines = math.min(linesToRender, layout.lines.length);
+    final ellipsize = _overflow == TextOverflow.ellipsis;
+    final linesHidden = layout.lines.length > paintedLines;
     for (var lineIndex = 0; lineIndex < paintedLines; lineIndex++) {
-      final lineWidth = layout.lines[lineIndex].width;
-      final shift = _lineShift(lineWidth, availableWidth);
+      final line = layout.lines[lineIndex];
+      final lineY = absoluteY + lineIndex;
+      if (ellipsize &&
+          (line.width > availableWidth ||
+              (linesHidden && lineIndex == paintedLines - 1))) {
+        _paintEllipsizedLine(
+          context,
+          layout,
+          lineIndex,
+          Offset(absoluteX, lineY),
+          availableWidth,
+        );
+        continue;
+      }
+      final shift = _lineShift(line.width, availableWidth);
       final textX = math.max(0, shift);
       final sourceLeft = math.max(0, -shift);
       final sourceWidth = math.min(
-        lineWidth - sourceLeft,
+        line.width - sourceLeft,
         availableWidth - textX,
       );
       if (sourceWidth <= 0) {
@@ -173,24 +205,10 @@ class RenderParagraph extends RenderBox {
       }
       context.canvas.drawTextLayout(
         layout,
-        Offset(absoluteX + textX, absoluteY + lineIndex),
+        Offset(absoluteX + textX, lineY),
         sourceRect: Rect.fromLTWH(sourceLeft, lineIndex, sourceWidth, 1),
         selection: _selection,
       );
-    }
-
-    final needsWidthClip = textWidth > availableWidth;
-    final needsHeightClip = layout.lineCount > linesToRender;
-
-    if (_overflow == TextOverflow.ellipsis &&
-        (needsWidthClip || needsHeightClip)) {
-      final ellipsis = _ellipsisForWidth(availableWidth);
-      if (ellipsis.isNotEmpty) {
-        final ellipsisLineY = absoluteY + linesToRender - 1;
-        final ellipsisX =
-            absoluteX + availableWidth - terminalStringWidth(ellipsis);
-        _paintEllipsis(context, ellipsisX, ellipsisLineY, ellipsis);
-      }
     }
   }
 
@@ -248,37 +266,83 @@ class RenderParagraph extends RenderBox {
     return buffer.toString();
   }
 
-  String _ellipsisForWidth(int width) {
-    if (width <= 0) {
-      return '';
+  /// Paints line [lineIndex] as its kept text followed by the ellipsis.
+  ///
+  /// [lineOrigin] is the box's left edge on this line. The kept text is the
+  /// longest prefix of whole graphemes that leaves room for the ellipsis, or
+  /// the whole line when the line and the ellipsis both fit.
+  void _paintEllipsizedLine(
+    PaintingContext context,
+    TextLayout layout,
+    int lineIndex,
+    Offset lineOrigin,
+    int availableWidth,
+  ) {
+    final line = layout.lines[lineIndex];
+    final ellipsisCells = math.min(_ellipsisCellCount, availableWidth);
+    final budget = line.width + ellipsisCells <= availableWidth
+        ? line.width
+        : availableWidth - ellipsisCells;
+
+    var keptCells = 0;
+    TextStyle? keptStyle;
+    TextStyle? cutStyle;
+    measure:
+    for (final run in line.runs) {
+      for (final cluster in run.text.characters) {
+        final width = terminalCellWidth(cluster);
+        if (keptCells + width > budget) {
+          cutStyle = run.style;
+          break measure;
+        }
+        keptCells += width;
+        keptStyle = run.style;
+      }
     }
-    if (width >= 3) {
-      return '...';
+
+    final shift = _lineShift(keptCells + ellipsisCells, availableWidth);
+    if (keptCells > 0) {
+      context.canvas.drawTextLayout(
+        layout,
+        Offset(lineOrigin.dx + shift, lineOrigin.dy),
+        sourceRect: Rect.fromLTWH(0, lineIndex, keptCells, 1),
+        selection: _selection,
+      );
     }
-    return List.filled(width, '.').join();
+    _paintEllipsis(
+      context,
+      Offset(lineOrigin.dx + shift + keptCells, lineOrigin.dy),
+      ellipsisCells,
+      keptStyle ?? cutStyle ?? layout.style,
+    );
   }
 
+  /// Records [cells] one-cell dots starting at [origin] in [style].
   void _paintEllipsis(
     PaintingContext context,
-    int startX,
-    int y,
-    String ellipsis,
+    Offset origin,
+    int cells,
+    TextStyle style,
   ) {
-    final fg = _style.color;
-    final bg = _style.backgroundColor ?? Color.transparent;
-    var cell = 0;
-    for (final cluster in ellipsis.characters) {
+    final background = style.backgroundColor ?? Color.transparent;
+    final attributes = style.computedAttributes;
+    for (var cell = 0; cell < cells; cell++) {
       context.canvas.setCell(
-        Offset(startX + cell, y),
-        cluster,
-        fg,
-        bg,
-        _style.computedAttributes,
+        Offset(origin.dx + cell, origin.dy),
+        _ellipsisDot,
+        style.color,
+        background,
+        attributes,
       );
-      cell += terminalCellWidth(cluster);
     }
   }
 }
+
+/// The ellipsis glyph; each dot occupies exactly one terminal cell.
+const String _ellipsisDot = '.';
+
+/// Cells in a full ellipsis; narrower boxes show only as many dots as fit.
+const int _ellipsisCellCount = 3;
 
 /// Validates a highlight span for all modes. Null clears the span.
 TextHighlight? _validatedSelection(TextHighlight? value) {
