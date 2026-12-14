@@ -87,6 +87,19 @@ void main() {
       }
     }
   });
+  _expect<ArgumentError>('progress-bar-negative-width', () {
+    final host = TestElementHost();
+    final width = int.parse('-1');
+    try {
+      host.mount(ProgressBar(value: 0.5, width: width));
+    } finally {
+      try {
+        host.dispose();
+      } on Object {
+        // The expected build failure can leave the host partly mounted.
+      }
+    }
+  });
 }
 
 class _SingleTickerProbe extends StatefulWidget {

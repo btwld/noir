@@ -37,6 +37,7 @@ void main() {
       'PASS:box-options-border-chars',
       'PASS:border-border-chars',
       'PASS:container-color-decoration',
+      'PASS:progress-bar-negative-width',
     });
   });
 }

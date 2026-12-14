@@ -517,7 +517,9 @@ Badge(label: 'STAGED', variant: BadgeVariant.success)
 
 ### ProgressBar
 
-One row, `width` cells, eighth-cell steps. `value` is clamped to `0..1`.
+One row, `width` cells, eighth-cell steps. `value` is clamped to `0..1`. A
+parent that offers fewer cells shrinks the bar, and the fill is computed from
+the cells it gets. A negative `width` throws `ArgumentError`.
 
 ```dart
 const ProgressBar({
