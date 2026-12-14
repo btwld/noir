@@ -67,37 +67,237 @@ final class _StdinModeLease {
   }
 }
 
-/// The process's standard input.
+/// The process's standard input, shared by every reader in the program.
+///
+/// Each [Stdin] the program sees — one, unless [IOOverrides] supplies
+/// another — has its own [SharedStdinInputSource].
 @internal
-const StdinInputSource processStdin = _IoStdinInputSource();
+StdinInputSource get processStdin =>
+    _sharedStdin[stdin] ??= SharedStdinInputSource(_IoStdinInputSource(stdin));
+
+final Expando<SharedStdinInputSource> _sharedStdin =
+    Expando<SharedStdinInputSource>('shared standard input');
+
+/// Lends one subscription to a source, such as standard input, that can be
+/// listened to only once, to one reader at a time.
+///
+/// Dart's standard input accepts a single listener for the life of the
+/// program, and a subscription that is merely paused keeps the program
+/// running. A reader therefore borrows the one subscription: [listen] makes
+/// it on the first call, and when the reader cancels, the subscription is
+/// paused and released for good one event-loop turn later. A reader that
+/// starts within that turn, such as a full-screen app started right after a
+/// prompt session closes, takes it over instead.
+///
+/// [listen] throws a [StateError] while another reader holds the
+/// subscription, once it has been released, and after the input has ended.
+@internal
+final class SharedStdinInputSource implements StdinInputSource {
+  /// Shares [source], which is listened to at most once.
+  SharedStdinInputSource(this._source);
+
+  final StdinInputSource _source;
+  // Released one turn after its last reader, in _release.
+  // ignore: cancel_subscriptions
+  StreamSubscription<List<int>>? _subscription;
+  _SharedReader? _reader;
+  Timer? _releaseTimer;
+  bool _released = false;
+  bool _ended = false;
+
+  /// Whether [listen] can lend the subscription now: it has not been
+  /// released, the input has not ended, and no other reader holds it.
+  bool get canListen => !_ended && !_released && _reader == null;
+
+  @override
+  bool get hasTerminal => _source.hasTerminal;
+
+  @override
+  bool get lineMode => _source.lineMode;
+
+  @override
+  set lineMode(bool value) => _source.lineMode = value;
+
+  @override
+  bool get echoMode => _source.echoMode;
+
+  @override
+  set echoMode(bool value) => _source.echoMode = value;
+
+  @override
+  StreamSubscription<List<int>> listen(void Function(List<int>) onData) {
+    if (_ended) {
+      throw StateError('Standard input has ended.');
+    }
+    if (_reader != null) {
+      throw StateError(
+        'Standard input is already being read elsewhere in this program.',
+      );
+    }
+    if (_released) {
+      throw StateError(
+        'Standard input was released after its last reader finished, and a '
+        'program can listen to it only once.',
+      );
+    }
+    _releaseTimer?.cancel();
+    _releaseTimer = null;
+    final reader = _SharedReader(this, onData);
+    final subscription = _subscription;
+    if (subscription == null) {
+      _subscription = _source.listen(_data)
+        ..onError(_error)
+        ..onDone(_done);
+    } else if (subscription.isPaused) {
+      subscription.resume();
+    }
+    _reader = reader;
+    return reader;
+  }
+
+  void _data(List<int> bytes) => _reader?._onData?.call(bytes);
+
+  void _error(Object error, StackTrace stackTrace) {
+    final handler = _reader?._onError;
+    if (handler == null) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    } else if (handler is void Function(Object, StackTrace)) {
+      handler(error, stackTrace);
+    } else if (handler is void Function(Object)) {
+      handler(error);
+    }
+  }
+
+  void _done() {
+    _ended = true;
+    _subscription = null;
+    final reader = _reader;
+    _reader = null;
+    reader?._onDone?.call();
+  }
+
+  void _cancel(_SharedReader reader) {
+    if (!identical(_reader, reader)) return;
+    _reader = null;
+    final subscription = _subscription;
+    if (subscription == null) return;
+    if (!subscription.isPaused) subscription.pause();
+    _releaseTimer = Timer(Duration.zero, _release);
+  }
+
+  void _pause(_SharedReader reader) {
+    if (identical(_reader, reader)) _subscription?.pause();
+  }
+
+  void _resume(_SharedReader reader) {
+    final subscription = _subscription;
+    if (identical(_reader, reader) && subscription != null) {
+      if (subscription.isPaused) subscription.resume();
+    }
+  }
+
+  void _release() {
+    _releaseTimer = null;
+    if (_reader != null) return;
+    final subscription = _subscription;
+    _subscription = null;
+    if (subscription == null) return;
+    _released = true;
+    subscription.cancel().ignore();
+  }
+}
+
+/// One reader's view of a [SharedStdinInputSource] subscription.
+final class _SharedReader implements StreamSubscription<List<int>> {
+  _SharedReader(this._owner, this._onData);
+
+  final SharedStdinInputSource _owner;
+  void Function(List<int>)? _onData;
+  Function? _onError;
+  void Function()? _onDone;
+  bool _cancelled = false;
+  int _pauses = 0;
+
+  @override
+  Future<void> cancel() {
+    if (!_cancelled) {
+      _cancelled = true;
+      _owner._cancel(this);
+    }
+    return Future<void>.value();
+  }
+
+  @override
+  void onData(void Function(List<int> data)? handleData) =>
+      _onData = handleData;
+
+  @override
+  void onError(Function? handleError) => _onError = handleError;
+
+  @override
+  void onDone(void Function()? handleDone) => _onDone = handleDone;
+
+  @override
+  void pause([Future<void>? resumeSignal]) {
+    if (_cancelled) return;
+    _pauses++;
+    if (_pauses == 1) _owner._pause(this);
+    resumeSignal?.whenComplete(resume).ignore();
+  }
+
+  @override
+  void resume() {
+    if (_cancelled || _pauses == 0) return;
+    _pauses--;
+    if (_pauses == 0) _owner._resume(this);
+  }
+
+  @override
+  bool get isPaused => _pauses > 0;
+
+  @override
+  Future<E> asFuture<E>([E? futureValue]) {
+    final done = Completer<E>();
+    void fail(Object error, StackTrace stackTrace) {
+      cancel();
+      done.completeError(error, stackTrace);
+    }
+
+    _onDone = () => done.complete(futureValue as E);
+    _onError = fail;
+    return done.future;
+  }
+}
 
 final class _IoStdinInputSource implements StdinInputSource {
-  const _IoStdinInputSource();
+  const _IoStdinInputSource(this._stdin);
+
+  final Stdin _stdin;
 
   @override
   bool get hasTerminal {
     try {
-      return stdin.hasTerminal;
+      return _stdin.hasTerminal;
     } on FileSystemException {
       return false;
     }
   }
 
   @override
-  bool get lineMode => stdin.lineMode;
+  bool get lineMode => _stdin.lineMode;
 
   @override
-  set lineMode(bool value) => stdin.lineMode = value;
+  set lineMode(bool value) => _stdin.lineMode = value;
 
   @override
-  bool get echoMode => stdin.echoMode;
+  bool get echoMode => _stdin.echoMode;
 
   @override
-  set echoMode(bool value) => stdin.echoMode = value;
+  set echoMode(bool value) => _stdin.echoMode = value;
 
   @override
   StreamSubscription<List<int>> listen(void Function(List<int>) onData) =>
-      stdin.listen(onData);
+      _stdin.listen(onData);
 }
 
 /// Connects raw stdin bytes to the app input pipeline by parsing ANSI escape

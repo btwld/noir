@@ -4,7 +4,8 @@ import 'dart:convert';
 import 'package:noir/noir.dart';
 import 'package:noir/src/app/prompt_session.dart'
     show createPromptSessionForTesting;
-import 'package:noir/src/core/stdin_input_driver.dart' show StdinInputSource;
+import 'package:noir/src/core/stdin_input_driver.dart'
+    show SharedStdinInputSource, StdinInputSource;
 import 'package:test/test.dart';
 
 /// A prompt session asks on a terminal it does not own: it reads keys from
@@ -49,6 +50,34 @@ void main() {
       expect(await second, const PromptAnswered(false));
       await session.close();
     });
+
+    test(
+      'h, l, Tab, and the vertical arrows move between the answers',
+      () async {
+        final t = _Terminal();
+        final session = t.open();
+        final answer = session.confirm('Overwrite?', initialValue: true);
+        await t.settle();
+        for (final (key, shown) in const [
+          ('l', '  ○ Yes / ● No'),
+          ('h', '  ● Yes / ○ No'),
+          ('\t', '  ○ Yes / ● No'),
+          ('\x1b[A', '  ● Yes / ○ No'),
+          ('\x1b[B', '  ○ Yes / ● No'),
+        ]) {
+          t.type(key);
+          await t.settle();
+          expect(
+            t.screen.lines.last,
+            shown,
+            reason: 'after ${jsonEncode(key)}',
+          );
+        }
+        t.type('\r');
+        expect(await answer, const PromptAnswered(false));
+        await session.close();
+      },
+    );
   });
 
   group('select', () {
@@ -114,6 +143,36 @@ void main() {
       ]);
       t.type('\r');
       expect(await answer, const PromptAnswered(4));
+      await session.close();
+    });
+
+    test('Page Down and Page Up move by the visible window', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final answer = session.select(
+        'Pick',
+        options: [
+          for (var i = 0; i < 10; i++) PromptOption(value: i, label: 'item $i'),
+        ],
+        maxVisible: 3,
+      );
+      await t.settle();
+      t.type('\x1b[6~');
+      await t.settle();
+      expect(t.screen.lines.first, '◆ Pick  4/10');
+      t.type('\x1b[6~\x1b[6~\x1b[6~');
+      await t.settle();
+      expect(t.screen.lines.first, '◆ Pick  10/10', reason: 'stops at the end');
+      t.type('\x1b[5~');
+      await t.settle();
+      expect(t.screen.lines, [
+        '◆ Pick  7/10',
+        '  ● item 6',
+        '  ○ item 7',
+        '  ○ item 8',
+      ]);
+      t.type('\r');
+      expect(await answer, const PromptAnswered(6));
       await session.close();
     });
 
@@ -203,6 +262,41 @@ void main() {
       await session.close();
     });
 
+    test(
+      'a paste leaves out escape sequences and control characters',
+      () async {
+        final t = _Terminal();
+        final session = t.open();
+        final answer = session.text('Token');
+        await t.settle();
+        const link = '\x1b]8;;https://x\x1b\\link\x1b]8;;\x1b\\';
+        t.type('\x1b[200~\x1b[31mred\x1b[0m\tok\x07$link\x1b[201~');
+        await t.settle();
+        t.type('\r');
+        expect(await answer, const PromptAnswered('red oklink'));
+        await session.close();
+      },
+    );
+
+    test('an initial value must be one line of printable text', () async {
+      final t = _Terminal();
+      final session = t.open();
+      for (final value in const [
+        'a\nb',
+        'tab\there',
+        '\x1b[31mred',
+        'del\x7f',
+      ]) {
+        expect(
+          () => session.text('Name', initialValue: value),
+          throwsArgumentError,
+          reason: jsonEncode(value),
+        );
+      }
+      expect(t.input.listens, 0);
+      await session.close();
+    });
+
     test('a rejected text stays with the reason below it', () async {
       final t = _Terminal();
       final session = t.open();
@@ -279,6 +373,7 @@ void main() {
         const PromptCancelled<bool>(PromptCancelReason.interrupt),
       );
       expect(t.interruptListeners, 0);
+      expect(t.resizeListeners, 0);
       await session.close();
     });
 
@@ -315,6 +410,96 @@ void main() {
       expect(t.input.lineMode, isTrue);
       expect(t.input.echoMode, isTrue);
       expect(t.screen.cursorVisible, isTrue);
+      await session.close();
+    });
+
+    test('a throwing validator ends the question with its error', () async {
+      final uncaught = <Object>[];
+      final error = StateError('validator failed');
+      await runZonedGuarded(() async {
+        final t = _Terminal();
+        final session = t.open();
+        final answer = session.text('Name', validator: (_) => throw error);
+        await t.settle();
+        t.type('x\r');
+        await expectLater(answer, throwsA(same(error)));
+        expect(t.input.lineMode, isTrue);
+        expect(t.input.echoMode, isTrue);
+        expect(t.screen.cursorVisible, isTrue);
+        expect(t.screen.bracketedPaste, isFalse);
+        expect(t.screen.lines, [''], reason: 'its rows are erased');
+
+        // The session stays usable.
+        final next = session.confirm('Go on?', initialValue: true);
+        await t.settle();
+        t.type('y');
+        expect(await next, const PromptAnswered(true));
+        await session.close();
+      }, (error, _) => uncaught.add(error));
+      expect(uncaught, isEmpty, reason: 'the error went to the future');
+    });
+
+    test(
+      'an output failure during a question ends it with that error',
+      () async {
+        final uncaught = <Object>[];
+        final error = StateError('terminal gone');
+        await runZonedGuarded(() async {
+          final t = _Terminal();
+          final session = t.open();
+          final answer = session.select(
+            'Pick',
+            options: const [
+              PromptOption(value: 1, label: 'one'),
+              PromptOption(value: 2, label: 'two'),
+            ],
+          );
+          await t.settle();
+          t.failWrites = error;
+          t.type('j');
+          await expectLater(answer, throwsA(same(error)));
+          expect(t.input.lineMode, isTrue);
+          expect(t.input.echoMode, isTrue);
+          expect(t.resizeListeners, 0);
+          expect(t.interruptListeners, 0);
+          t.failWrites = null;
+          await session.close();
+        }, (error, _) => uncaught.add(error));
+        expect(uncaught, isEmpty);
+      },
+    );
+
+    test('an answer stands when its receipt cannot be written', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final answer = session.confirm('Go?', initialValue: true);
+      await t.settle();
+      t
+        ..failWrites = StateError('terminal gone')
+        ..type('y');
+      expect(await answer, const PromptAnswered(true));
+      expect(t.input.lineMode, isTrue);
+      expect(t.input.echoMode, isTrue);
+      t.failWrites = null;
+      await session.close();
+    });
+
+    test('input that is no longer a terminal makes it unavailable', () async {
+      final t = _Terminal();
+      final session = t.open();
+      t.input.terminal = false;
+      final answer = session.confirm('Go?', initialValue: true);
+      expect(
+        await answer,
+        const PromptUnavailable<bool>(
+          'Standard input is no longer a terminal.',
+        ),
+      );
+      expect(t.screen.lines, ['']);
+      expect(t.screen.cursorVisible, isTrue);
+      expect(t.screen.bracketedPaste, isFalse);
+      expect(t.resizeListeners, 0);
+      expect(t.interruptListeners, 0);
       await session.close();
     });
 
@@ -357,6 +542,8 @@ void main() {
       expect(await answer, isA<PromptUnavailable<String>>());
       expect(t.screen.lines, ['']);
       expect(t.input.cancelled, isTrue);
+      expect(t.resizeListeners, 0);
+      expect(t.interruptListeners, 0);
       expect(() => session.text('Again'), throwsStateError);
     });
   });
@@ -411,6 +598,25 @@ void main() {
       await session.close();
     });
 
+    test('the keys after a y in the same read are dropped', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final first = session.confirm('One?', initialValue: false);
+      await t.settle();
+      t.type('yn');
+      expect(await first, const PromptAnswered(true));
+      final second = session.confirm('Two?', initialValue: true);
+      await t.settle();
+      expect(t.screen.lines, [
+        '◇ One? Yes',
+        '◆ Two?',
+        '  ● Yes / ○ No',
+      ], reason: 'still open');
+      t.type('\r');
+      expect(await second, const PromptAnswered(true));
+      await session.close();
+    });
+
     test('without a terminal every question is unavailable at once', () async {
       final t = _Terminal();
       final session = t.open(unavailable: 'Standard input is not a terminal.');
@@ -437,6 +643,76 @@ void main() {
       expect(t.screen.lines.first, '◆ A fairly long ...');
       t.type('\r');
       expect(await answer, const PromptAnswered(''));
+      await session.close();
+    });
+
+    test('a resize notification redraws even at the same size', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final answer = session.confirm('Go?', initialValue: true);
+      await t.settle();
+      final before = t.writes.length;
+      t.resize();
+      await t.settle();
+      expect(t.writes.length, greaterThan(before));
+      expect(t.screen.lines, ['◆ Go?', '  ● Yes / ○ No']);
+      t.type('y');
+      await answer;
+      await session.close();
+    });
+
+    test('a polled resize at the same size draws nothing', () async {
+      final t = _Terminal();
+      final session = t.open(resizesArePolls: true);
+      final answer = session.confirm('Go?', initialValue: true);
+      await t.settle();
+      final before = t.writes.length;
+      t.resize();
+      await t.settle();
+      expect(t.writes.length, before);
+
+      t.columns = 12;
+      t.resize();
+      await t.settle();
+      expect(t.writes.length, greaterThan(before));
+      t.type('y');
+      await answer;
+      await session.close();
+    });
+
+    test('a taller or shorter terminal resizes a select window', () async {
+      final t = _Terminal(lines: 5);
+      final session = t.open();
+      final answer = session.select(
+        'Pick',
+        options: [
+          for (var i = 0; i < 10; i++) PromptOption(value: i, label: 'item $i'),
+        ],
+      );
+      await t.settle();
+      expect(t.screen.lines, hasLength(4));
+      t.lines = 8;
+      t.resize();
+      await t.settle();
+      expect(t.screen.lines, hasLength(7));
+      t.type('\r');
+      expect(await answer, const PromptAnswered(0));
+      await session.close();
+    });
+
+    test('a one-column terminal shows blank rows until it widens', () async {
+      final t = _Terminal(columns: 1);
+      final session = t.open();
+      final answer = session.confirm('Go?', initialValue: true);
+      await t.settle();
+      expect(t.screen.lines, ['', '']);
+      expect(t.screen.widestDrawnRow, 0);
+      t.columns = 20;
+      t.resize();
+      await t.settle();
+      expect(t.screen.lines, ['◆ Go?', '  ● Yes / ○ No']);
+      t.type('y');
+      expect(await answer, const PromptAnswered(true));
       await session.close();
     });
 
@@ -492,6 +768,59 @@ void main() {
       expect(t.writes.join(), isNot(contains('38;2;')));
       expect(t.screen.lines.first, '◇ Go? Yes');
       await session.close();
+    });
+  });
+
+  group('standard input', () {
+    test('a second session waits until the first gives the input up', () async {
+      final t = _Terminal();
+      final stdin = SharedStdinInputSource(t.input);
+      final first = t.open(through: stdin);
+      final second = t.open(through: stdin);
+
+      final asked = first.confirm('One?', initialValue: true);
+      await t.settle();
+      expect(second.isInteractive, isFalse);
+      expect(
+        await second.confirm('Two?', initialValue: true),
+        isA<PromptUnavailable<bool>>(),
+        reason: 'the first session holds standard input',
+      );
+      t.type('y');
+      expect(await asked, const PromptAnswered(true));
+      expect(
+        await second.confirm('Two?', initialValue: true),
+        isA<PromptUnavailable<bool>>(),
+        reason: 'held between questions too',
+      );
+
+      await first.close();
+      final next = second.confirm('Two?', initialValue: true);
+      await t.settle();
+      t.type('n');
+      expect(await next, const PromptAnswered(false));
+      expect(t.input.listens, 1, reason: 'the one subscription moved over');
+      await second.close();
+    });
+
+    test('once released, standard input is not read again', () async {
+      final t = _Terminal();
+      final stdin = SharedStdinInputSource(t.input);
+      final first = t.open(through: stdin);
+      final asked = first.confirm('One?', initialValue: true);
+      await t.settle();
+      t.type('y');
+      await asked;
+      await first.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(t.input.cancelled, isTrue, reason: 'the program can exit');
+
+      final later = t.open(through: stdin);
+      expect(later.isInteractive, isFalse);
+      final answer = await later.confirm('Again?', initialValue: true);
+      expect(answer, isA<PromptUnavailable<bool>>());
+      expect(t.writes.join(), isNot(contains('Again?')));
+      await later.close();
     });
   });
 
@@ -560,6 +889,18 @@ void main() {
       await session.close();
     });
 
+    test('a text answer keeps the spaces typed around it', () async {
+      final t = _Terminal();
+      final session = t.open(accessible: true);
+      final text = session.text('Indent');
+      t.type('  two  \n');
+      expect(await text, const PromptAnswered('  two  '));
+      final confirm = session.confirm('Sure?', initialValue: false);
+      t.type(' y \n');
+      expect(await confirm, const PromptAnswered(true));
+      await session.close();
+    });
+
     test('a sensitive answer is read without echo', () async {
       final t = _Terminal();
       final session = t.open(accessible: true);
@@ -611,16 +952,21 @@ final class _Terminal {
 
   int get interruptListeners => _interrupts.hasListener ? 1 : 0;
 
+  int get resizeListeners => _resizes.hasListener ? 1 : 0;
+
   PromptSession open({
     String? unavailable,
     bool accessible = false,
     bool colors = true,
+    bool resizesArePolls = false,
+    StdinInputSource? through,
   }) => createPromptSessionForTesting(
     output: _Sink(this),
-    input: input,
+    input: through ?? input,
     columns: () => columns,
     lines: () => lines,
     resizes: () => _resizes.stream,
+    resizesArePolls: resizesArePolls,
     interrupts: () => _interrupts.stream,
     unavailable: unavailable,
     accessible: accessible,
@@ -679,8 +1025,11 @@ final class _FakeInput implements StdinInputSource {
 
   bool get paused => _subscription?.isPaused ?? false;
 
+  /// Whether the input is a terminal; a test can take it away mid-session.
+  bool terminal = true;
+
   @override
-  bool get hasTerminal => true;
+  bool get hasTerminal => terminal;
 
   @override
   bool get lineMode => _lineMode;

@@ -45,6 +45,9 @@ void main() {
         expect(disposals, ['dispose']);
         expect(input.lineMode, isTrue);
         expect(input.echoMode, isTrue);
+        // Standard input is released a turn after its last reader, so a
+        // reader started at once could take it over.
+        await Future<void>.delayed(Duration.zero);
         expect(input.cancellations, 1);
       },
       stdin: () => input,

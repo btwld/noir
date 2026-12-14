@@ -187,10 +187,17 @@ final class PromptOption<T> {
 /// Every question takes Enter to answer, Escape to cancel, and Ctrl+C to
 /// interrupt. A cancelled or interrupted question returns [PromptCancelled];
 /// the session never ends the program itself. [confirm] takes `y` and `n`,
-/// and the arrow keys or Tab to move between Yes and No. [select] takes the
-/// up and down arrows, `k` and `j`, Home, End, Page Up and Page Down. [text]
-/// edits one line: the arrow keys, Home and End move, Backspace and Delete
-/// erase, and a paste is inserted as typed text.
+/// and the arrow keys, `h`, `l`, or Tab to move between Yes and No.
+/// [select] takes the up and down arrows, `k` and `j`, Home, End, Page Up
+/// and Page Down. [text] edits one line: the arrow keys, Home and End move,
+/// Backspace and Delete erase, and a paste is inserted as typed text, with
+/// its line breaks and tabs turned into spaces and other control characters
+/// left out.
+///
+/// Keys that arrive after a question is answered but in the same read as
+/// the answering key, as a held key or a quick double press can, are
+/// dropped rather than given to the next question, so one Enter answers
+/// one question.
 ///
 /// ## Accessible mode
 ///
@@ -210,12 +217,25 @@ final class PromptOption<T> {
 /// the terminal is left as the program found it, so Ctrl+C keeps its usual
 /// meaning there.
 ///
-/// Standard input can be listened to only once in a Dart program. The
-/// session listens on its first question and holds that one subscription
-/// until [close], pausing it between questions. Close the session when the
-/// last question is answered: an open session keeps the program running.
-/// Closing it ends standard input for the rest of the program, so finish
-/// asking before starting anything else that reads keys.
+/// When the terminal is resized while a question is open, the question is
+/// drawn again at the new size. A terminal made narrower may re-wrap the
+/// rows already on screen first, and a fragment of them can then stay above
+/// the redrawn question, as with [InlineHost].
+///
+/// ## Standard input
+///
+/// A Dart program can listen to standard input only once. The session
+/// takes it on its first question and holds it until [close], pausing it
+/// between questions, so ask every question of a run through one session.
+/// Close the session when the last question is answered: an open session
+/// keeps the program running. A reader that starts as soon as [close]
+/// returns, such as a full-screen app run next, takes standard input over;
+/// once a turn of the event loop has passed with no reader, it is released
+/// so the program can exit, and nothing can read it again.
+///
+/// A question returns [PromptUnavailable] when standard input cannot be
+/// taken: while a full-screen app or another session reads it, after it has
+/// been released, or after it has ended.
 final class PromptSession {
   /// Opens a session that asks on [output], which defaults to standard
   /// error.
@@ -231,7 +251,7 @@ final class PromptSession {
     bool colors = true,
   }) {
     final sink = output ?? io.stderr;
-    const input = processStdin;
+    final input = processStdin;
     final unavailable = _unavailableReason(input, sink, accessible: accessible);
     return PromptSession._(
       output: sink,
@@ -242,6 +262,7 @@ final class PromptSession {
       columns: () => sink.terminalColumns,
       lines: () => sink.terminalLines,
       resizes: _terminalResizes,
+      resizesArePolls: io.Platform.isWindows,
       interrupts: () => io.ProcessSignal.sigint.watch().map((_) {}),
     );
   }
@@ -255,6 +276,7 @@ final class PromptSession {
     required int Function() columns,
     required int Function() lines,
     required Stream<void> Function() resizes,
+    required bool resizesArePolls,
     required Stream<void> Function() interrupts,
   }) : _output = output,
        _unavailable = unavailable,
@@ -263,6 +285,7 @@ final class PromptSession {
        _readColumns = columns,
        _readLines = lines,
        _resizes = resizes,
+       _resizesArePolls = resizesArePolls,
        _interrupts = interrupts,
        _input = _SessionInput(input);
 
@@ -273,6 +296,10 @@ final class PromptSession {
   final int Function() _readColumns;
   final int Function() _readLines;
   final Stream<void> Function() _resizes;
+
+  /// Whether a resize notification only asks to look at the size again, as
+  /// on Windows, rather than saying that the terminal changed.
+  final bool _resizesArePolls;
   final Stream<void> Function() _interrupts;
   final _SessionInput _input;
 
@@ -284,9 +311,11 @@ final class PromptSession {
   /// [PromptUnavailable].
   ///
   /// False when standard input or the output is not a terminal, when an
-  /// interactive session's terminal cannot move the cursor, after the input
-  /// has ended, and after [close].
-  bool get isInteractive => _unavailable == null && !_input.ended && !_closed;
+  /// interactive session's terminal cannot move the cursor, while something
+  /// else in the program reads standard input, after it has been released
+  /// or has ended, and after [close].
+  bool get isInteractive =>
+      _unavailable == null && _input.available && !_closed;
 
   /// Asks a yes-or-no question.
   ///
@@ -360,25 +389,36 @@ final class PromptSession {
   /// the receipt left behind says the answer is hidden instead of showing
   /// it.
   ///
-  /// Throws [StateError] while another question of this session is open,
-  /// and after [close].
+  /// Throws [ArgumentError] when [initialValue] holds a line break, a tab,
+  /// or another control character, since the field edits one line of
+  /// printable text. Throws [StateError] while another question of this
+  /// session is open, and after [close].
   Future<PromptResult<String>> text(
     String message, {
     String initialValue = '',
     String? placeholder,
     String? Function(String value)? validator,
     bool sensitive = false,
-  }) => _ask(
-    () => _accessible
-        ? _PlainText(message, initialValue, validator, sensitive: sensitive)
-        : _TextQuestion(
-            message,
-            initialValue,
-            placeholder,
-            validator,
-            sensitive: sensitive,
-          ),
-  );
+  }) {
+    if (initialValue.runes.any(_isControl)) {
+      throw ArgumentError.value(
+        initialValue,
+        'initialValue',
+        'must be one line without control characters',
+      );
+    }
+    return _ask(
+      () => _accessible
+          ? _PlainText(message, initialValue, validator, sensitive: sensitive)
+          : _TextQuestion(
+              message,
+              initialValue,
+              placeholder,
+              validator,
+              sensitive: sensitive,
+            ),
+    );
+  }
 
   /// Ends the session and stops reading standard input.
   ///
@@ -407,10 +447,14 @@ final class PromptSession {
     if (unavailable != null) {
       return Future.value(PromptUnavailable<T>(unavailable));
     }
-    if (_input.ended) {
-      return Future.value(
-        PromptUnavailable<T>('The input ended before this question.'),
-      );
+    final String? blocked;
+    try {
+      blocked = _input.open();
+    } on Object catch (error, stackTrace) {
+      return Future.error(error, stackTrace);
+    }
+    if (blocked != null) {
+      return Future.value(PromptUnavailable<T>(blocked));
     }
     final question = create();
     final open = switch (question) {
@@ -419,11 +463,19 @@ final class PromptSession {
       _ => throw StateError('Unknown question $question'),
     };
     _active = open;
-    try {
-      open.start();
-    } on Object catch (error, stackTrace) {
-      open.fail(error, stackTrace);
-    }
+    // Everything the question starts — its input, frames, and watchers —
+    // runs in this zone, so a failure in any of them, a validator's
+    // included, ends the question through its future and restores the
+    // terminal. A failure after the question has ended belongs to the
+    // caller's zone, where it would have gone without this one.
+    final caller = Zone.current;
+    runZonedGuarded(open.start, (error, stackTrace) {
+      if (open._done) {
+        caller.handleUncaughtError(error, stackTrace);
+      } else {
+        open.fail(error, stackTrace);
+      }
+    });
     return open.result;
   }
 
@@ -464,6 +516,7 @@ PromptSession createPromptSessionForTesting({
   required int Function() columns,
   int Function()? lines,
   Stream<void> Function()? resizes,
+  bool resizesArePolls = false,
   Stream<void> Function()? interrupts,
   String? unavailable,
   bool accessible = false,
@@ -477,15 +530,16 @@ PromptSession createPromptSessionForTesting({
   columns: columns,
   lines: lines ?? () => 24,
   resizes: resizes ?? () => const Stream<void>.empty(),
+  resizesArePolls: resizesArePolls,
   interrupts: interrupts ?? () => const Stream<void>.empty(),
 );
 
 /// The one subscription to standard input a session holds, shared by every
 /// question it asks.
 ///
-/// A question listens through [listen] and cancels when it ends; the
-/// subscription to the real input is made on the first listen, paused while
-/// nobody listens, and cancelled by [close].
+/// [open] takes standard input on the first question; each question then
+/// reads it through [listen] and cancels when it ends, which pauses it until
+/// the next one. [close] gives it back.
 final class _SessionInput implements StdinInputSource {
   _SessionInput(this._source);
 
@@ -493,13 +547,9 @@ final class _SessionInput implements StdinInputSource {
   // Held across questions and cancelled in close.
   // ignore: cancel_subscriptions
   StreamSubscription<List<int>>? _subscription;
-  late final StreamController<List<int>> _bytes =
-      StreamController<List<int>>.broadcast(
-        sync: true,
-        onListen: _resume,
-        onCancel: _pause,
-      );
-  bool _paused = false;
+  // Closed by the reader's cancel, when its question ends.
+  // ignore: close_sinks
+  StreamController<List<int>>? _reader;
   bool _closed = false;
 
   /// Called once when the input ends or fails to be read.
@@ -507,6 +557,14 @@ final class _SessionInput implements StdinInputSource {
 
   /// Whether the input has ended; nothing more will be read from it.
   bool ended = false;
+
+  /// Whether a question could read the input now.
+  bool get available {
+    if (ended || _closed) return false;
+    if (_subscription != null) return true;
+    final source = _source;
+    return source is! SharedStdinInputSource || source.canListen;
+  }
 
   @override
   bool get hasTerminal => _source.hasTerminal;
@@ -523,29 +581,49 @@ final class _SessionInput implements StdinInputSource {
   @override
   set echoMode(bool value) => _source.echoMode = value;
 
-  @override
-  StreamSubscription<List<int>> listen(void Function(List<int>) onData) =>
-      _bytes.stream.listen(onData);
-
-  void _resume() {
-    if (_closed || ended) return;
-    final subscription = _subscription;
-    if (subscription == null) {
-      _subscription = _source.listen(_bytes.add)
+  /// Takes the input for the session, unless it already holds it, and
+  /// leaves it paused. Returns why it cannot be read, or null.
+  String? open() {
+    if (ended) return 'The input ended before this question.';
+    if (_subscription != null) return null;
+    try {
+      _subscription = _source.listen(_deliver)
         ..onDone(() => _end(null, null))
-        ..onError(_end);
-    } else if (_paused) {
-      _paused = false;
-      subscription.resume();
+        ..onError(_end)
+        ..pause();
+      // Standard input reports that it is taken or spent with a StateError,
+      // which here is a reason to decline the question, not a bug.
+      // ignore: avoid_catching_errors
+    } on StateError catch (error) {
+      return error.message;
     }
+    return null;
   }
 
-  void _pause() {
+  /// Gives the input to [onData] until the returned subscription is
+  /// cancelled. The bytes reach [onData] in the zone this is called from.
+  @override
+  StreamSubscription<List<int>> listen(void Function(List<int>) onData) {
     final subscription = _subscription;
-    if (subscription == null || _paused || ended) return;
-    _paused = true;
-    subscription.pause();
+    if (subscription == null || _reader != null) {
+      throw StateError('The prompt session is not reading its input.');
+    }
+    late final StreamController<List<int>> reader;
+    reader = StreamController<List<int>>(
+      sync: true,
+      onCancel: () {
+        if (!identical(_reader, reader)) return;
+        _reader = null;
+        _subscription?.pause();
+      },
+    );
+    _reader = reader;
+    final listened = reader.stream.listen(onData);
+    subscription.resume();
+    return listened;
   }
+
+  void _deliver(List<int> bytes) => _reader?.add(bytes);
 
   void _end(Object? error, StackTrace? stackTrace) {
     if (ended) return;
@@ -565,7 +643,6 @@ final class _SessionInput implements StdinInputSource {
     final subscription = _subscription;
     _subscription = null;
     await subscription?.cancel();
-    await _bytes.close();
   }
 }
 
@@ -600,14 +677,36 @@ abstract base class _OpenQuestion<T> {
   }
 
   /// Releases everything the question holds and writes [receipt] in place
-  /// of its rows. Every step is attempted; the first failure is returned.
+  /// of its rows. Every step is attempted; the first failure is returned,
+  /// apart from a failure to write to the output, which is ignored.
   FirstErrorRecorder release({required String? receipt});
 
+  /// Writes [text] to the output as the question ends, when a failure can
+  /// no longer be shown anywhere.
+  void writeFinally(String text) {
+    try {
+      session._output.write(text);
+    } on Object {
+      // The output is gone; the outcome stands.
+    }
+  }
+
   /// Ends the question with [outcome], once.
+  ///
+  /// The receipt is written on a best-effort basis: an output that can no
+  /// longer be written to does not take back an answer already given. A
+  /// failure to restore the terminal's input modes or to release the
+  /// question's resources does, since the program has to know of it.
   void finish(PromptResult<T> outcome) {
     if (_done) return;
     _done = true;
-    final failures = _releaseAll(receipt: receiptFor(outcome));
+    String? receipt;
+    try {
+      receipt = receiptFor(outcome);
+    } on Object {
+      // The rows are erased without a receipt.
+    }
+    final failures = _releaseAll(receipt: receipt);
     try {
       failures.rethrowFirst();
     } on Object catch (error, stackTrace) {
@@ -636,7 +735,7 @@ abstract base class _OpenQuestion<T> {
 
   FirstErrorRecorder _releaseAll({required String? receipt}) {
     session._release(this);
-    if (identical(session._input.onEnd, _handleInputEnd)) {
+    if (session._input.onEnd == _handleInputEnd) {
       session._input.onEnd = null;
     }
     final interrupts = _interrupts;
@@ -679,8 +778,12 @@ abstract base class _InteractiveQuestion<T> extends ChangeNotifier {
   /// The question, shown on its first row.
   final String message;
 
-  /// Rows the question takes now, for a terminal [lines] tall.
+  /// Rows the question takes, as of the last [measure].
   int get rows;
+
+  /// Reads what the question's size depends on, such as the terminal's
+  /// height, before a frame is laid out.
+  void measure() {}
 
   /// Whether the question shows a text cursor.
   bool get editsText => false;
@@ -721,10 +824,25 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
   int _width = 1;
   int _rows = 1;
 
+  /// Whether the terminal is too narrow to show anything: a single column
+  /// is left blank, since writing into it would wrap the line.
+  bool _blank = false;
+
+  /// The last frame, encoded for the terminal.
+  List<String> _lines = const [];
+  ({int x, int y})? _caret;
+
+  void _readWidth() {
+    final columns = session._readColumns();
+    _blank = columns < 2;
+    _width = _rowWidth(columns);
+  }
+
   @override
   void start() {
     super.start();
-    _width = _rowWidth(session._readColumns());
+    _readWidth();
+    question.measure();
     _rows = question.rows;
     final renderer = Renderer.create(_width, _rows, testing: true)
       ..setAutoFlush(false);
@@ -748,59 +866,86 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
       source: session._input,
     );
     _driver = driver;
-    driver.start();
-    _resizeSubscription = session._resizes().listen(
-      (_) => _handleResize(),
-      onError: (Object _) {},
-    );
+    if (!driver.start()) {
+      _driver = null;
+      finish(PromptUnavailable<T>('Standard input is no longer a terminal.'));
+      return;
+    }
+    try {
+      _resizeSubscription = session._resizes().listen(
+        (_) => _handleResize(),
+        // A watcher that fails leaves the question at its last size.
+        onError: (Object _) {},
+      );
+    } on Object {
+      // Some runtimes cannot watch terminal resize notifications.
+    }
   }
 
   void _handleKey(KeyEvent event) {
+    // Keys read in the same chunk as the answer arrive after it; they are
+    // dropped here, so they cannot answer the next question as well.
     if (_done || !event.isPress) return;
-    final key = event.logicalKey;
-    if (event.isControlPressed && key == LogicalKeyboardKey.keyC) {
-      event.consume();
-      finish(PromptCancelled<T>(PromptCancelReason.interrupt));
-      return;
+    try {
+      final key = event.logicalKey;
+      if (event.isControlPressed && key == LogicalKeyboardKey.keyC) {
+        event.consume();
+        finish(PromptCancelled<T>(PromptCancelReason.interrupt));
+        return;
+      }
+      if (key == LogicalKeyboardKey.escape) {
+        event.consume();
+        finish(PromptCancelled<T>(PromptCancelReason.escape));
+        return;
+      }
+      if (key == LogicalKeyboardKey.enter) {
+        event.consume();
+        final answer = question.submit();
+        if (answer != null) finish(answer);
+        return;
+      }
+      final answer = question.handleKey(event);
+      if (event.isConsumed && answer != null) finish(answer);
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
     }
-    if (key == LogicalKeyboardKey.escape) {
-      event.consume();
-      finish(PromptCancelled<T>(PromptCancelReason.escape));
-      return;
-    }
-    if (key == LogicalKeyboardKey.enter) {
-      event.consume();
-      final answer = question.submit();
-      if (answer != null) finish(answer);
-      return;
-    }
-    final answer = question.handleKey(event);
-    if (event.isConsumed && answer != null) finish(answer);
   }
 
   void _handlePaste(PasteEvent event) {
     if (_done) return;
     event.consume();
-    question.paste(event.text);
+    try {
+      question.paste(event.text);
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
+    }
   }
 
-  /// Redraws the question at a new terminal width.
+  /// Draws the question again after a resize notification.
   ///
-  /// On Windows the notification is a poll, so a width that has not changed
-  /// asks for nothing.
+  /// A notification is word that the terminal changed even when it reports
+  /// the size it had: it may have gone to another size and back and cleared
+  /// or re-wrapped the rows. On Windows the notification is a poll, so a
+  /// size that has not changed asks for nothing.
   void _handleResize() {
     if (_done) return;
     final binding = _binding;
     if (binding == null || binding.isWalkingTree) return;
     try {
-      final width = _rowWidth(session._readColumns());
+      final width = _width;
+      final blank = _blank;
+      _readWidth();
+      question.measure();
       final rows = question.rows;
-      if (width == _width && rows == _rows) return;
-      _width = width;
+      final resized = width != _width || rows != _rows;
+      if (!resized && blank == _blank && session._resizesArePolls) return;
       _rows = rows;
-      // The terminal may have re-wrapped the rows already on screen.
       _region.invalidate();
-      binding.handleResize(_width, _rows);
+      if (resized) {
+        binding.handleResize(_width, _rows);
+      } else {
+        _present();
+      }
     } on Object catch (error, stackTrace) {
       fail(error, stackTrace);
     }
@@ -808,28 +953,45 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
 
   void _beginFrame() {
     if (_done) return;
-    final rows = question.rows;
-    if (rows != _rows) {
-      _rows = rows;
-      _binding?.handleResize(_width, _rows);
+    try {
+      question.measure();
+      final rows = question.rows;
+      if (rows != _rows) {
+        _rows = rows;
+        _binding?.handleResize(_width, _rows);
+      }
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
     }
   }
 
   void _endFrame(Buffer? painted) {
     if (_done || painted == null) return;
     try {
-      final lines = <String>[
+      _lines = <String>[
         for (var y = 0; y < painted.height; y++)
           encodeAnsiRow(readBufferRow(painted, y), colors: session._colors),
       ];
       final cursor = _binding!.buildOwner.cursorController;
-      final caret = question.editsText && cursor.isVisible
+      _caret = question.editsText && cursor.isVisible
           ? (x: cursor.x, y: cursor.y)
           : null;
-      final frame = _region.draw(lines, caret);
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
+      return;
+    }
+    _present();
+  }
+
+  /// Shows the last frame, or blank rows on a terminal too narrow for it.
+  void _present() {
+    try {
+      final frame = _blank
+          ? _region.draw(List<String>.filled(_lines.length, ''), null)
+          : _region.draw(_lines, _caret);
       if (frame != null) session._output.write(frame);
     } on Object catch (error, stackTrace) {
-      // The sink or the frame failed: nothing more can be shown.
+      // The sink failed: nothing more can be shown.
       _region.invalidate();
       fail(error, stackTrace);
     }
@@ -846,12 +1008,10 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
     failures.attempt(() => resizes?.cancel().ignore());
     if (_modesWritten) {
       _modesWritten = false;
-      failures.attempt(
-        () => session._output.write(
-          '${_region.clear()}'
-          '${receipt == null || receipt.isEmpty ? '' : '$receipt\n'}'
-          '$_showCursor$_pasteOff',
-        ),
+      writeFinally(
+        '${_region.clear()}'
+        '${receipt == null || receipt.isEmpty ? '' : '$receipt\n'}'
+        '$_showCursor$_pasteOff',
       );
     }
     final binding = _binding;
@@ -901,8 +1061,17 @@ SgrColor _sgr(Color color) => (
 /// terminal.
 String _plainText(String text) => String.fromCharCodes([
   for (final rune in text.runes)
-    if (rune < 0x20 || (rune >= 0x7f && rune < 0xa0)) 0x20 else rune,
+    if (_isControl(rune)) 0x20 else rune,
 ]);
+
+/// A CSI sequence, such as a color, or an OSC sequence, such as a title or
+/// a link, as terminal output carries them.
+final RegExp _escapeSequence = RegExp(
+  r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?',
+);
+
+/// Whether [rune] is a C0 or C1 control character, or delete.
+bool _isControl(int rune) => rune < 0x20 || (rune >= 0x7f && rune < 0xa0);
 
 int _rowWidth(int columns) => columns < 2 ? 1 : columns - 1;
 
@@ -1104,25 +1273,40 @@ final class _SelectQuestion<T> extends _InteractiveQuestion<T> {
   final int maxVisible;
   final int Function() readLines;
   int index;
+
+  /// Options shown at once, as of the last [measure].
+  int _window = 1;
+
+  /// Index of the first option shown.
   int _offset = 0;
 
-  /// Options shown at once: [maxVisible] at most, and never so many that
-  /// the question and the line above it could not both stay on screen.
-  int get _window {
+  @override
+  int get rows => 1 + _window;
+
+  /// Shows [maxVisible] options at most, and never so many that the
+  /// question and the line above it could not both stay on screen.
+  @override
+  void measure() {
     var lines = 24;
     try {
       lines = readLines();
     } on Object {
-      // The last known height is unknown; a classic terminal is assumed.
+      // The height is unknown; a classic terminal is assumed.
     }
     final fits = lines - 2;
     var window = maxVisible < options.length ? maxVisible : options.length;
     if (fits < window) window = fits < 1 ? 1 : fits;
-    return window;
+    _window = window;
+    _scroll();
   }
 
-  @override
-  int get rows => 1 + _window;
+  /// Moves the window the least that keeps the highlighted option in it.
+  void _scroll() {
+    if (index < _offset) _offset = index;
+    if (index >= _offset + _window) _offset = index - _window + 1;
+    if (_offset > options.length - _window) _offset = options.length - _window;
+    if (_offset < 0) _offset = 0;
+  }
 
   void _move(int next) {
     final clamped = next < 0
@@ -1132,6 +1316,7 @@ final class _SelectQuestion<T> extends _InteractiveQuestion<T> {
         : next;
     if (clamped == index) return;
     index = clamped;
+    _scroll();
     notifyListeners();
   }
 
@@ -1163,10 +1348,6 @@ final class _SelectQuestion<T> extends _InteractiveQuestion<T> {
   @override
   Widget build(BuildContext context) {
     final window = _window;
-    if (index < _offset) _offset = index;
-    if (index >= _offset + window) _offset = index - window + 1;
-    if (_offset > options.length - window) _offset = options.length - window;
-    if (_offset < 0) _offset = 0;
     final windowed = window < options.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1268,12 +1449,18 @@ final class _TextQuestion extends _InteractiveQuestion<String> {
   String describe(String value) => sensitive ? '(hidden)' : value;
 
   /// Inserts [text] as one line: a token copied with its line break keeps
-  /// working, and the breaks inside a longer paste become spaces.
+  /// working, the breaks and tabs inside a longer paste become spaces, and
+  /// escape sequences, such as colors copied from a log, and any other
+  /// control character are left out.
   @override
   void paste(String text) {
-    final line = text
+    final spaced = text
+        .replaceAll(_escapeSequence, '')
         .replaceFirst(RegExp(r'[\r\n]+$'), '')
-        .replaceAll(RegExp(r'\r\n|\r|\n'), ' ');
+        .replaceAll(RegExp(r'\r\n|[\r\n\t]'), ' ');
+    final line = String.fromCharCodes(
+      spaced.runes.where((rune) => !_isControl(rune)),
+    );
     controller.insert(line, allowNewline: false);
   }
 
@@ -1340,7 +1527,8 @@ abstract base class _PlainQuestion<T> {
   /// it cannot move the cursor or restyle the terminal.
   String ask();
 
-  /// The answer [line] gives, or the message that says why it does not.
+  /// The answer [line], as typed, gives, or the message that says why it
+  /// does not.
   ({PromptAnswered<T>? answer, String? error}) read(String line);
 
   /// The answer as the receipt shows it.
@@ -1372,14 +1560,14 @@ final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
   }
 
   void _handleLine(String line) {
-    if (question.sensitive) session._output.write('\n');
-    final read = question.read(line.trim());
-    final answer = read.answer;
-    if (answer != null) {
-      finish(answer);
-      return;
-    }
     try {
+      if (question.sensitive) session._output.write('\n');
+      final read = question.read(line);
+      final answer = read.answer;
+      if (answer != null) {
+        finish(answer);
+        return;
+      }
       session._output.write(
         '${_plainText(read.error ?? 'Try again.')}\n${question.ask()}',
       );
@@ -1400,9 +1588,7 @@ final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
     if (savedEcho != null) {
       failures.attempt(() => session._input.echoMode = savedEcho);
     }
-    if (receipt != null && receipt.isNotEmpty) {
-      failures.attempt(() => session._output.write('$receipt\n'));
-    }
+    if (receipt != null && receipt.isNotEmpty) writeFinally('$receipt\n');
     return failures;
   }
 
@@ -1484,7 +1670,7 @@ final class _PlainConfirm extends _PlainQuestion<bool> {
 
   @override
   ({PromptAnswered<bool>? answer, String? error}) read(String line) =>
-      switch (line.toLowerCase()) {
+      switch (line.trim().toLowerCase()) {
         '' => (answer: PromptAnswered(initialValue), error: null),
         'y' || 'yes' => (answer: const PromptAnswered(true), error: null),
         'n' || 'no' => (answer: const PromptAnswered(false), error: null),
@@ -1517,7 +1703,8 @@ final class _PlainSelect<T> extends _PlainQuestion<T> {
 
   @override
   ({PromptAnswered<T>? answer, String? error}) read(String line) {
-    final number = line.isEmpty ? initialIndex + 1 : int.tryParse(line);
+    final choice = line.trim();
+    final number = choice.isEmpty ? initialIndex + 1 : int.tryParse(choice);
     if (number == null || number < 1 || number > options.length) {
       return (
         answer: null,
