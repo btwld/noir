@@ -2,11 +2,12 @@
 
 /// Captures the static terminal frames the documentation website shows.
 ///
-/// Every frame comes from a canonical tutorial checkpoint that ships in this
-/// repository, so a published frame and the code beside it always describe the
-/// same program. The capture runs through Noir's headless drive mode. It
-/// proves layout, painted cells, and parsed input; it is not evidence that a
-/// particular terminal emulator renders the same bytes.
+/// Every frame comes from a runnable file that ships in this repository — a
+/// tutorial checkpoint, or an example the widget catalog shows — so a
+/// published frame and the code beside it always describe the same program.
+/// The capture runs through Noir's headless drive mode. It proves layout,
+/// painted cells, and parsed input; it is not evidence that a particular
+/// terminal emulator renders the same bytes.
 ///
 /// Usage, from `packages/noir`:
 ///

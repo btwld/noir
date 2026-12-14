@@ -106,6 +106,28 @@
         { "clickKey": "clear-completed" }
       ],
       "expect": ["2 of 2 remaining", "Build a Signals app", "Ship the guide"]
+    },
+    {
+      "id": "components-sheet",
+      "entrypoint": "packages/noir/example/components_demo.dart",
+      "title": "The components demo in a classic 80 by 24 terminal",
+      "command": "dart run example/components_demo.dart",
+      "interaction": "Press Ctrl+S once to hold the spinner still.",
+      "width": 80,
+      "height": 24,
+      "actions": [{ "key": "ctrl-s" }],
+      "expect": ["tab focus", "ctrl+q quit"]
+    },
+    {
+      "id": "theme-light",
+      "entrypoint": "packages/noir/example/theme_demo.dart",
+      "title": "The theme demo on the light palette",
+      "command": "dart run example/theme_demo.dart",
+      "interaction": "Press t once.",
+      "width": 60,
+      "height": 14,
+      "actions": [{ "type": "t" }],
+      "expect": ["Theme demo — light"]
     }
   ]
 }

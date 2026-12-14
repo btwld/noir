@@ -12,6 +12,11 @@ its generated signature. Match that reference to the version in your
 [`TextInput`](/docs/widgets/text-input) has a curated page with its properties,
 key handling, and ownership rules.
 
+The components demo puts the everyday controls, a progress bar, and status
+badges on one classic 80 by 24 screen, with its keys on a single help row.
+
+<TerminalFrame id="components-sheet" />
+
 ## Layout and composition
 
 | Need                                    | Start with                                                     | Important distinction                                    |
@@ -56,6 +61,14 @@ Row(
   ],
 )
 ```
+
+Every built-in widget resolves its colors from the nearest
+[`Theme`][theme]. `ThemeData.dark` is the default, and `ThemeData.light` suits
+a terminal with a light background. Both keep body text at a contrast ratio of
+at least 4.5:1, and neither carries a state by color alone. A terminal does not
+report its background, so the application chooses the palette.
+
+<TerminalFrame id="theme-light" />
 
 ## Input and selection
 

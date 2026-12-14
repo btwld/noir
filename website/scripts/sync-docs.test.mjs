@@ -29,6 +29,8 @@ async function fixture(t) {
   for (const path of [
     'publication.json',
     'packages/noir/pubspec.yaml',
+    'packages/noir/example/components_demo.dart',
+    'packages/noir/example/theme_demo.dart',
     'packages/noir/example/tutorials',
     'packages/noir_driver/pubspec.yaml',
     'packages/noir_signals/README.md',
