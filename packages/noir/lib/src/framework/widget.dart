@@ -187,7 +187,11 @@ abstract class State<T extends StatefulWidget> {
   ///
   /// [cleanup] becomes eligible once this state successfully updates its
   /// descendants and the inactive descendants finish unmounting; the framework
-  /// then runs it from [BuildOwner.finalizeTree]. A failed [initState],
+  /// then runs it from [BuildOwner.finalizeTree]. Descendants that a
+  /// `LayoutBuilder` below this state updates during layout count too: the
+  /// cleanup waits for that layout-time build, or for the builder to unmount,
+  /// so a list, table, tree, or autocomplete that fits its rows to its parent
+  /// moves them to the replacement first. A failed [initState],
   /// [didUpdateWidget], or [build] keeps the resource alive until a later
   /// reconciliation succeeds or the element unmounts. Descendant batches run
   /// before ancestor batches, and registration order is preserved inside one

@@ -834,6 +834,8 @@ const Map<_Owner, Set<String>> _internalMembers = <_Owner, Set<String>>{
     'deactivateChild',
     'finalizeTree',
     'enqueueDeferredDisposal',
+    'markNeedsLayoutBuild',
+    'clearNeedsLayoutBuild',
   },
   (path: 'lib/src/rendering/object.dart', name: 'RenderObject'): {
     'pipelineOwner',
