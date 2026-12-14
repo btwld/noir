@@ -68,6 +68,26 @@ final class DocumentScrollScope extends InheritedWidget {
       handlesHorizontalScrolling != oldWidget.handlesHorizontalScrolling;
 }
 
+/// Whether a selection into [previous] still names the same graphemes once
+/// the text is [next].
+///
+/// True when the text is unchanged, as after a style-only update, and when
+/// [next] only appends to [previous] without joining the appended text to
+/// its last grapheme, as when a view follows a growing log. Appending can
+/// only change the grapheme boundary where the two texts meet, so every
+/// offset into [previous] is still a boundary in [next]. Any other
+/// replacement may move the graphemes a selection names, or split one, so
+/// the selection and any drag that is extending it end with the old text.
+@internal
+bool selectionSurvivesReplacement(String previous, String next) {
+  if (previous == next) return true;
+  if (!next.startsWith(previous)) return false;
+  if (previous.isEmpty) return true;
+  final seam = previous.characters.last + next.substring(previous.length);
+  return seam.characters.length ==
+      1 + next.substring(previous.length).characters.length;
+}
+
 /// Maps selectable descendant blocks into one composed document stream.
 @internal
 final class DocumentSelectionScope extends InheritedWidget {
@@ -534,9 +554,7 @@ final class _DocumentViewState extends State<DocumentView>
   void didUpdateWidget(DocumentView oldWidget) {
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
-    if (widget.plainText != oldWidget.plainText) {
-      // Offsets into replaced text may name other graphemes, or none, so a
-      // selection or drag that began before the replacement ends with it.
+    if (!selectionSurvivesReplacement(oldWidget.plainText, widget.plainText)) {
       _dragging = false;
       _setSelection(null);
     }

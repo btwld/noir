@@ -1,4 +1,6 @@
 import 'package:noir/noir.dart';
+import 'package:noir/src/widgets/document_view.dart'
+    show selectionSurvivesReplacement;
 import 'package:test/test.dart';
 
 import '../helpers/buffer_capture.dart';
@@ -62,6 +64,71 @@ void main() {
           expect(log.copies, [all]);
         },
       );
+
+      if (viewport.keepsOnAppend) {
+        test('appended text keeps the selection and its drag', () async {
+          final log = _SelectionLog();
+          final key = GlobalKey<_SwapState>();
+          final app = createTuiTestApp(
+            _Swap(
+              key: key,
+              before: viewport.build('ab', log),
+              after: viewport.build('abcdef', log),
+            ),
+            width: 20,
+            height: 8,
+          );
+          addTearDown(app.dispose);
+          await _settle(app);
+
+          _mouse(app, MouseEventType.down, 0);
+          _mouse(app, MouseEventType.move, 2);
+          final before = log.selections.last;
+          expect(before, isNotNull);
+          final highlighted = _highlightedCells(app.captureFrame());
+          log.selections.clear();
+
+          key.currentState!.swap();
+          app.pumpFrame();
+          app.pumpFrame();
+          expect(log.selections, isEmpty, reason: 'nothing changed for it');
+          expect(_highlightedCells(app.captureFrame()), highlighted);
+
+          // The held button still extends it over the appended text.
+          _mouse(app, MouseEventType.move, 4);
+          _mouse(app, MouseEventType.up, 4);
+          final after = log.selections.last;
+          expect(after?.selection.start, before!.selection.start);
+          expect(after!.text.length, greaterThan(before.text.length));
+        });
+
+        test('appended text that joins the last character ends it', () async {
+          final log = _SelectionLog();
+          final key = GlobalKey<_SwapState>();
+          final app = createTuiTestApp(
+            _Swap(
+              key: key,
+              before: viewport.build('ab', log),
+              // A combining accent joins the b: the old end splits it.
+              after: viewport.build('ab\u0301c', log),
+            ),
+            width: 20,
+            height: 8,
+          );
+          addTearDown(app.dispose);
+          await _settle(app);
+
+          _ctrl(app, 'a');
+          expect(log.selections.single, isNotNull);
+          log.selections.clear();
+
+          key.currentState!.swap();
+          app.pumpFrame();
+          app.pumpFrame();
+          expect(log.selections, [isNull]);
+          expect(_highlightedCells(app.captureFrame()), isEmpty);
+        });
+      }
 
       test('a style-only update keeps the selection', () async {
         final log = _SelectionLog();
@@ -130,6 +197,34 @@ void main() {
     },
   );
 
+  group('selectionSurvivesReplacement', () {
+    const flagUs = '\u{1F1FA}\u{1F1F8}';
+    const regionalF = '\u{1F1EB}';
+    const regionalR = '\u{1F1F7}';
+    for (final (previous, next, survives, why) in const [
+      ('ab', 'ab', true, 'unchanged'),
+      ('', 'ab', true, 'grown from nothing'),
+      ('ab', 'ab\ncd', true, 'a line appended'),
+      ('ab', 'abc', true, 'a character appended'),
+      ('ab', 'xab', false, 'prepended'),
+      ('ab', 'a', false, 'shortened'),
+      ('ab', 'ac', false, 'replaced'),
+      ('ab', 'ab\u0301', false, 'an accent joins the last character'),
+      ('\u{1F468}\u200D', '\u{1F468}\u200D\u{1F469}', false, 'a ZWJ joins'),
+      (
+        '$flagUs$regionalF',
+        '$flagUs$regionalF$regionalR',
+        false,
+        'a flag pairs',
+      ),
+      (flagUs, '$flagUs$regionalF', true, 'a new flag starts'),
+    ]) {
+      test(why, () {
+        expect(selectionSurvivesReplacement(previous, next), survives);
+      });
+    }
+  });
+
   test('a collapsed highlight inside a joined emoji paints no cell', () {
     final capture = BufferCapture(width: 6, height: 1);
     addTearDown(capture.dispose);
@@ -152,10 +247,15 @@ void main() {
 }
 
 final class _Viewport {
-  const _Viewport(this.name, this.build);
+  const _Viewport(this.name, this.build, {this.keepsOnAppend = true});
 
   final String name;
   final Widget Function(String text, _SelectionLog log, {bool restyled}) build;
+
+  /// Whether text appended after the selection leaves it in place. Markdown
+  /// does not: appended source can restyle the blocks before it, as an
+  /// underline turns the paragraph above it into a heading.
+  final bool keepsOnAppend;
 }
 
 final _viewports = <_Viewport>[
@@ -179,6 +279,7 @@ final _viewports = <_Viewport>[
   ),
   _Viewport(
     'MarkdownView',
+    keepsOnAppend: false,
     (text, log, {restyled = false}) => MarkdownView(
       markdown: text,
       theme: restyled

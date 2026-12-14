@@ -234,7 +234,9 @@ final class _MarkdownViewState extends State<MarkdownView>
     syncFocusNode(oldWidget.focusNode);
     if (widget.markdown != oldWidget.markdown) {
       _nodes = _parseMarkdown(widget.markdown);
-      // A selection or drag that began in the replaced document ends with it.
+      // A selection or drag that began in the replaced document ends with
+      // it, even when the source only grew: appended source can restyle the
+      // blocks before it, as an underline turns a paragraph into a heading.
       _dragging = false;
       if (_selection != null) {
         _selection = null;

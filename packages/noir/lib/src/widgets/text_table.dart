@@ -171,10 +171,9 @@ final class _TextTableState extends State<TextTable>
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
     final plainText = serializeTextTableContent(widget.content);
-    if (plainText == _plainText) return;
+    final survives = selectionSurvivesReplacement(_plainText, plainText);
     _plainText = plainText;
-    // Offsets into replaced text may name other graphemes, or none, so a
-    // selection or drag that began before the replacement ends with it.
+    if (survives) return;
     _dragging = false;
     if (_selection != null) {
       _selection = null;

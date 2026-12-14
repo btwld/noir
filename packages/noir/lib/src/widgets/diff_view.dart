@@ -622,9 +622,7 @@ final class _DiffViewState extends State<DiffView>
     if (presentationChanged) {
       final previousText = _presentation.text;
       _presentation = _buildPresentation(widget);
-      if (_presentation.text != previousText) {
-        // Offsets into replaced text may name other graphemes, or none, so a
-        // selection or drag that began before the replacement ends with it.
+      if (!selectionSurvivesReplacement(previousText, _presentation.text)) {
         _dragging = false;
         if (_selection != null) {
           _selection = null;
