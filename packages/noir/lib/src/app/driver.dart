@@ -165,24 +165,18 @@ final class DriverHost {
   ///
   /// A headless session owns no stdin and no signal handler, so without the
   /// keep-alive timer the isolate would drain and exit before a driver could
-  /// connect. Registration happens once per isolate — `dart:developer` rejects
-  /// a duplicate method name — so a later host only replaces the target.
+  /// connect. Registration happens once per method and isolate —
+  /// `dart:developer` rejects a duplicate method name — so a later host only
+  /// replaces the target, and registers whatever a failed start left out.
   void start(TuiApp app) {
     _checkNotDisposed();
     _activeHost = this;
     _keepAlive ??= Timer.periodic(_keepAliveInterval, (_) {});
     registerHotReloadExtension(app);
-    if (_extensionsRegistered) {
-      return;
-    }
-    _extensionsRegistered = true;
-    developer.registerExtension(_infoMethod, _handleInfo);
-    developer.registerExtension(_captureMethod, _handleCapture);
-    developer.registerExtension(_treeMethod, _handleTree);
-    developer.registerExtension(_sendBytesMethod, _handleSendBytes);
-    developer.registerExtension(_resizeMethod, _handleResize);
-    developer.registerExtension(_waitStableMethod, _handleWaitStable);
-    developer.registerExtension(_quitMethod, _handleQuit);
+    registerDriverExtensions(
+      registered: _registeredExtensions,
+      register: developer.registerExtension,
+    );
   }
 
   /// Reports the emulated terminal size and the frames painted so far.
@@ -633,8 +627,41 @@ bool _isRenderAncestor(RenderObject ancestor, RenderObject node) {
 /// The host the registered handlers target. Last started host wins.
 DriverHost? _activeHost;
 
-/// Whether this isolate already owns the `ext.noir.driver.*` method names.
-bool _extensionsRegistered = false;
+/// The `ext.noir.driver.*` method names this isolate already owns.
+final Set<String> _registeredExtensions = <String>{};
+
+/// Every `ext.noir.driver.*` method, in registration order.
+final Map<String, developer.ServiceExtensionHandler> _driverExtensions =
+    <String, developer.ServiceExtensionHandler>{
+      _infoMethod: _handleInfo,
+      _captureMethod: _handleCapture,
+      _treeMethod: _handleTree,
+      _sendBytesMethod: _handleSendBytes,
+      _resizeMethod: _handleResize,
+      _waitStableMethod: _handleWaitStable,
+      _quitMethod: _handleQuit,
+    };
+
+/// Registers through [register] each driver method [registered] lacks.
+///
+/// A method is recorded in [registered] only once its own registration
+/// returned, so a registration that throws part way leaves the methods after
+/// it to the next call instead of skipping them for the life of the isolate,
+/// and a method that is already registered is never registered again.
+@internal
+@visibleForTesting
+void registerDriverExtensions({
+  required Set<String> registered,
+  required void Function(String method, developer.ServiceExtensionHandler)
+  register,
+}) {
+  for (final MapEntry(key: method, value: handler)
+      in _driverExtensions.entries) {
+    if (registered.contains(method)) continue;
+    register(method, handler);
+    registered.add(method);
+  }
+}
 
 ({int width, int height}) _parseDriveSize(String? raw) {
   const fallback = (width: _defaultDriveWidth, height: _defaultDriveHeight);

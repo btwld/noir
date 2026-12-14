@@ -661,6 +661,47 @@ void main() {
     },
   );
 
+  test('a failed extension registration is retried, not skipped', () {
+    final registered = <String>{};
+    final attempts = <String>[];
+    final failure = ArgumentError('ext.noir.driver.tree is taken');
+    expect(
+      () => registerDriverExtensions(
+        registered: registered,
+        register: (method, _) {
+          attempts.add(method);
+          if (method == 'ext.noir.driver.tree') throw failure;
+        },
+      ),
+      throwsA(same(failure)),
+    );
+    expect(registered, <String>{
+      'ext.noir.driver.info',
+      'ext.noir.driver.capture',
+    }, reason: 'only registrations that succeeded are recorded');
+
+    attempts.clear();
+    registerDriverExtensions(
+      registered: registered,
+      register: (method, _) => attempts.add(method),
+    );
+    expect(attempts, <String>[
+      'ext.noir.driver.tree',
+      'ext.noir.driver.sendBytes',
+      'ext.noir.driver.resize',
+      'ext.noir.driver.waitStable',
+      'ext.noir.driver.quit',
+    ], reason: 'a later start registers exactly what is still missing');
+    expect(registered, hasLength(7));
+
+    attempts.clear();
+    registerDriverExtensions(
+      registered: registered,
+      register: (method, _) => attempts.add(method),
+    );
+    expect(attempts, isEmpty, reason: 'a registered name is never repeated');
+  });
+
   test('runTuiApp wires a driven in-app exit to the host', () {
     // The test above mounts through the host directly; this asserts the
     // runTuiApp wiring.

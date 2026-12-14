@@ -14,9 +14,17 @@ void main() {
     expect(source, isNot(contains('ext.noir.driver.query')));
     expect(source, isNot(contains('_queryMethod')));
     expect(
-      'developer.registerExtension('.allMatches(source),
+      RegExp(
+        r"^const String _\w+Method = 'ext\.noir\.driver\.\w+';$",
+        multiLine: true,
+      ).allMatches(source),
       hasLength(7),
       reason: 'the driver must retain exactly its seven existing RPC methods',
+    );
+    expect(
+      'developer.registerExtension'.allMatches(source),
+      hasLength(1),
+      reason: 'every method registers through the one transactional path',
     );
   });
 
