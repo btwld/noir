@@ -126,85 +126,106 @@ void main() {
     expect(source, contains("'--format=machine'"));
   });
 
-  group('the changelog follows the release records', () {
-    final sections = _changelogSections(
-      _normalizeLineEndings(_read('CHANGELOG.md')),
-    );
-    final versions = [
-      for (final section in sections) Version.parse(section.version),
-    ];
-    final published = Version.parse(
-      (jsonDecode(_read('../../publication.json'))
-              as Map<String, Object?>)['noir']!
-          as String,
-    );
-    final firstStable = Version(0, 0, 1);
+  for (final package in const [
+    (name: 'noir', root: '.'),
+    (name: 'noir_driver', root: '../noir_driver'),
+    (name: 'noir_signals', root: '../noir_signals'),
+  ]) {
+    group('the ${package.name} changelog follows the release records', () {
+      // Read lazily, so a malformed record fails the test that reads it
+      // rather than the whole file.
+      late final changelog = _normalizeLineEndings(
+        _read('${package.root}/CHANGELOG.md'),
+      );
+      late final sections = _changelogSections(changelog);
+      late final manifest = _packageVersion(
+        _read('${package.root}/pubspec.yaml'),
+      );
+      late final versions = [
+        for (final section in sections) Version.parse(section.version),
+      ];
+      late final published = Version.parse(
+        (jsonDecode(_read('../../publication.json'))
+                as Map<String, Object?>)[package.name]!
+            as String,
+      );
+      final firstStable = Version(0, 0, 1);
 
-    test('the manifest version heads it, and no version repeats', () {
-      expect(sections, isNotEmpty);
-      expect(sections.first.version, packageVersion);
-      expect(versions.toSet(), hasLength(versions.length));
-    });
-
-    test('versions descend, and only the candidate is unpublished', () {
-      for (var i = 1; i < versions.length; i++) {
+      test('the manifest version heads it, and no version repeats', () {
+        expect(manifest, matches(RegExp(r'^\d+\.\d+\.\d+$')));
         expect(
-          versions[i] < versions[i - 1],
-          isTrue,
-          reason: '${versions[i]} is listed after ${versions[i - 1]}',
+          RegExp('^## ', multiLine: true).allMatches(changelog),
+          hasLength(sections.length),
+          reason: 'every second-level heading is a bare version',
         );
-      }
-      expect(versions, contains(published));
-      expect([
-        for (final version in versions)
-          if (version > published) version.toString(),
-      ], anyOf(isEmpty, equals([packageVersion])));
-    });
+        expect(sections, isNotEmpty);
+        expect(sections.first.version, manifest);
+        expect(versions.toSet(), hasLength(versions.length));
+      });
 
-    test('every stable release groups its entries under known headings', () {
-      const known = {
-        'Added',
-        'Changed',
-        'Deprecated',
-        'Documentation',
-        'Fixed',
-        'Removed',
-        'Security',
-      };
-      for (final section in sections) {
-        if (Version.parse(section.version) < firstStable) continue;
-        final headings = [
-          for (final match in RegExp(
-            r'^### (.+)$',
-            multiLine: true,
-          ).allMatches(section.body))
-            match.group(1)!,
-        ];
-        expect(headings, isNotEmpty, reason: section.version);
-        expect(
-          headings.toSet(),
-          hasLength(headings.length),
-          reason: section.version,
-        );
-        expect(known, containsAll(headings), reason: section.version);
-      }
-    });
+      test('versions descend, and only the candidate is unpublished', () {
+        for (var i = 1; i < versions.length; i++) {
+          expect(
+            versions[i] < versions[i - 1],
+            isTrue,
+            reason: '${versions[i]} is listed after ${versions[i - 1]}',
+          );
+        }
+        expect(versions, contains(published));
+        expect([
+          for (final version in versions)
+            if (version > published) version.toString(),
+        ], anyOf(isEmpty, equals([manifest])));
+      });
 
-    test('every stable release states its native artifacts against the '
-        'release before it', () {
-      for (var i = 0; i + 1 < versions.length; i++) {
-        final previous = versions[i + 1];
-        if (previous < firstStable) break;
-        expect(
-          _normalized(sections[i].body),
-          matches(
-            RegExp('native artifacts [^.]*${RegExp.escape('$previous')}'),
-          ),
-          reason: '${sections[i].version} names $previous',
-        );
+      test('every release after 0.0.1 groups its entries under known '
+          'headings', () {
+        const known = {
+          'Added',
+          'Changed',
+          'Deprecated',
+          'Documentation',
+          'Fixed',
+          'Removed',
+          'Security',
+        };
+        for (final section in sections) {
+          if (Version.parse(section.version) <= firstStable) continue;
+          final headings = [
+            for (final match in RegExp(
+              r'^### (.+)$',
+              multiLine: true,
+            ).allMatches(section.body))
+              match.group(1)!,
+          ];
+          expect(headings, isNotEmpty, reason: section.version);
+          expect(
+            headings.toSet(),
+            hasLength(headings.length),
+            reason: section.version,
+          );
+          expect(known, containsAll(headings), reason: section.version);
+        }
+      });
+
+      if (package.name == 'noir') {
+        test('every stable release states its native artifacts against the '
+            'release before it', () {
+          for (var i = 0; i + 1 < versions.length; i++) {
+            final previous = versions[i + 1];
+            if (previous < firstStable) break;
+            expect(
+              _normalized(sections[i].body),
+              matches(
+                RegExp('native artifacts [^.]*${RegExp.escape('$previous')}'),
+              ),
+              reason: '${sections[i].version} names $previous',
+            );
+          }
+        });
       }
     });
-  });
+  }
 
   test('live release records derive the package version in one place', () {
     final publication =
@@ -349,7 +370,7 @@ void main() {
       _normalized(install),
       contains('pin an exact commit or release tag'),
     );
-    expect(readme, contains('Noir is at an early 0.0.x stage.'));
+    expect(readme, contains('Noir is at an early 0.x stage.'));
     // The guide links to the runnable progress example instead of maintaining
     // another implementation of the reporter's error handling.
     expect(

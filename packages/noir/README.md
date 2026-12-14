@@ -9,7 +9,7 @@ rebuilds. Noir provides a Flutter-like widget model, cell-based layout, focus,
 keyboard and mouse input, and animation. OpenTUI renders the output through
 bundled native libraries; Noir owns the Dart widget and resource lifecycles.
 
-Noir is at an early 0.0.x stage. APIs and platform guarantees may change before
+Noir is at an early 0.x stage. APIs and platform guarantees may change before
 stable 1.0.
 
 - Build interfaces with `StatelessWidget`, `StatefulWidget`, `BuildContext`,
