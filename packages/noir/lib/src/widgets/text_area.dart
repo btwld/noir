@@ -681,6 +681,12 @@ class RenderTextArea extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    // A zero-extent field owns no cell: no placeholder, text, or cursor may
+    // land on a neighbour's row or column.
+    if (width <= 0 || height <= 0) {
+      _cursorController.hideCursorFor(this);
+      return;
+    }
     final originX = offset.dx + x;
     final originY = offset.dy + y;
     final canvas = context.canvas;
