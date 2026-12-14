@@ -1073,28 +1073,38 @@ final class _RenderDocument extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    if (size.width <= 0 || size.height <= 0) return;
     final origin = offset + Offset(x, y);
-    context.canvas.fillRect(origin & size, _backgroundColor);
-    final scrollY = _scrollY.clamp(0, _metrics.maxScrollY);
-    final scrollX = _scrollX.clamp(0, _metrics.maxScrollX);
-    if (_rowBackgrounds.isNotEmpty) {
-      _paintRowBackgrounds(context, origin, scrollX, scrollY);
+    final canvas = context.canvas..save();
+    try {
+      // A gutter wider than the viewport would otherwise label cells that
+      // belong to a neighbour.
+      canvas
+        ..clipRect(origin & size)
+        ..fillRect(origin & size, _backgroundColor);
+      final scrollY = _scrollY.clamp(0, _metrics.maxScrollY);
+      final scrollX = _scrollX.clamp(0, _metrics.maxScrollX);
+      if (_rowBackgrounds.isNotEmpty) {
+        _paintRowBackgrounds(context, origin, scrollX, scrollY);
+      }
+      if (_showLineNumbers) {
+        _paintGutter(context, origin, scrollY);
+      }
+      final gutter = _metrics.gutterWidth;
+      canvas.drawTextLayout(
+        _layout,
+        Offset(origin.dx + gutter, origin.dy),
+        sourceRect: Rect.fromLTWH(
+          scrollX,
+          scrollY,
+          math.max(0, size.width - gutter),
+          size.height,
+        ),
+        selection: _selection,
+      );
+    } finally {
+      canvas.restore();
     }
-    if (_showLineNumbers) {
-      _paintGutter(context, origin, scrollY);
-    }
-    final gutter = _metrics.gutterWidth;
-    context.canvas.drawTextLayout(
-      _layout,
-      Offset(origin.dx + gutter, origin.dy),
-      sourceRect: Rect.fromLTWH(
-        scrollX,
-        scrollY,
-        math.max(0, size.width - gutter),
-        size.height,
-      ),
-      selection: _selection,
-    );
   }
 
   /// Fills each visual row that a [DocumentRowBackground] touches.

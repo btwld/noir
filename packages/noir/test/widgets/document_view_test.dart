@@ -59,4 +59,55 @@ void main() {
     expect(frame.getBackgroundColor(3, 1).toHex(), _fill.toHex());
     expect(frame.getBackgroundColor(7, 1).toHex(), _fill.toHex());
   });
+  test('line-number gutters stay inside zero and narrow viewports', () {
+    final capture = BufferCapture(width: 8, height: 3);
+    addTearDown(capture.dispose);
+    final diff = const UnifiedDiffParser().parse(
+      '--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n',
+    );
+    final views = <String, Widget>{
+      'code': const CodeView(code: 'a\nb\nc'),
+      'long code': const CodeView(code: 'abcdef\nb'),
+      'wrapped code': const CodeView(code: 'abcdef\nb', wrap: true),
+      'document': const DocumentView(
+        text: TextSpan(text: 'ab\ncd'),
+        plainText: 'ab\ncd',
+        showLineNumbers: true,
+        rowBackgrounds: <DocumentRowBackground>[
+          DocumentRowBackground(start: 3, color: _fill),
+        ],
+      ),
+      'diff': DiffView(document: diff),
+      'split diff': DiffView(document: diff, mode: DiffViewMode.split),
+    };
+
+    // The three-cell gutter (' 1 ') is wider than every viewport but the
+    // last, so each narrower viewport must clip its labels.
+    for (final (width, height) in [(0, 0), (0, 2), (1, 2), (2, 2), (5, 0)]) {
+      for (final MapEntry(key: name, value: view) in views.entries) {
+        final frame = capture.capture(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: width, height: height, child: view),
+          ),
+        );
+        for (var y = 0; y < frame.height; y++) {
+          for (var x = 0; x < frame.width; x++) {
+            if (x < width && y < height) continue;
+            final reason = '$name ${width}x$height painted at ($x, $y)';
+            expect(frame.getChar(x, y), ' ', reason: reason);
+            expect(frame.getBackgroundColor(x, y), Color.black, reason: reason);
+          }
+        }
+      }
+    }
+
+    final fitting = capture.capture(
+      const Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: 3, height: 2, child: CodeView(code: 'a\nb')),
+      ),
+    );
+    expect(fitting.toLines(), <String>[' 1', ' 2', '']);
+  });
 }
