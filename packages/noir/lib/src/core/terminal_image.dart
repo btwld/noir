@@ -6,6 +6,14 @@ import '../ffi/bindings.dart';
 import '../ffi/types.dart';
 import '../foundation/disposable.dart';
 
+/// Decodes [data] through injected [bindings] for ownership tests.
+@internal
+@visibleForTesting
+TerminalImage decodeTerminalImageForTesting(
+  OpenTuiBindings bindings,
+  Uint8List data,
+) => TerminalImage._decodeWith(bindings, data);
+
 /// Maximum encoded input accepted by Noir image sources (64 MiB).
 const int maxTerminalImageEncodedBytes = 64 * 1024 * 1024;
 
@@ -269,22 +277,38 @@ final class TerminalImage implements Disposable {
     return _finishCreation(bindings, result.status, result.handle);
   }
 
+  /// Takes ownership of a freshly acquired [handle] or releases it.
+  ///
+  /// Every failure after the handle exists — a failed creation status, a
+  /// metadata read that fails or throws, or metadata naming an unknown
+  /// format — releases the handle exactly once and rethrows the first error.
+  /// A release that also fails never replaces that error.
   // ignore: prefer_constructors_over_static_methods
   static TerminalImage _finishCreation(
     OpenTuiBindings bindings,
     int status,
     TerminalImageHandle? handle,
   ) {
-    if (status != 0 || handle == null) {
-      if (handle != null) bindings.imageDestroy(handle);
+    if (handle == null) {
       throw TerminalImageException.fromStatus(status == 0 ? 10 : status);
     }
-    final infoResult = bindings.imageGetInfo(handle);
-    if (infoResult.status != 0) {
-      bindings.imageDestroy(handle);
-      throw TerminalImageException.fromStatus(infoResult.status);
+    try {
+      if (status != 0) {
+        throw TerminalImageException.fromStatus(status);
+      }
+      final infoResult = bindings.imageGetInfo(handle);
+      if (infoResult.status != 0) {
+        throw TerminalImageException.fromStatus(infoResult.status);
+      }
+      return TerminalImage._(bindings, handle, _decodeInfo(infoResult.fields));
+    } on Object {
+      try {
+        bindings.imageDestroy(handle);
+      } on Object {
+        // The creation failure remains the one reported.
+      }
+      rethrow;
     }
-    return TerminalImage._(bindings, handle, _decodeInfo(infoResult.fields));
   }
 
   static TerminalImageInfo _decodeInfo(List<int> fields) {
