@@ -249,6 +249,12 @@ final class PipelineOwner {
   static const int maxLayoutPasses = 3;
 
   /// Flush the paint queue by delegating root painting to [paintRoot].
+  ///
+  /// The queue is cleared before [paintRoot] runs, so a render object that
+  /// marks itself or another node as needing paint while this pass paints
+  /// stays dirty and requests another frame instead of being forgotten. If
+  /// [paintRoot] throws, [root] is marked dirty again so the next frame
+  /// retries the paint, and the original error propagates.
   bool flushPaint(
     RenderObject root,
     void Function(RenderObject root) paintRoot,
@@ -257,9 +263,17 @@ final class PipelineOwner {
       return false;
     }
 
-    paintRoot(root);
     root._clearPaintDirtySubtree();
     _nodesNeedingPaint.clear();
+    try {
+      paintRoot(root);
+    } on Object {
+      if (!_disposed && identical(root._pipelineOwner, this)) {
+        root._needsPaint = true;
+        _nodesNeedingPaint.add(root);
+      }
+      rethrow;
+    }
     return true;
   }
 
