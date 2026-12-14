@@ -1,6 +1,7 @@
 // ignore_for_file: avoid_equals_and_hash_code_on_mutable_classes
 import 'package:noir/noir.dart';
 import 'package:noir/noir_low_level.dart';
+import 'package:noir/src/framework/element.dart' show StatefulElement;
 import 'package:test/test.dart';
 
 void main() {
@@ -32,6 +33,31 @@ void main() {
       expect(log.length, 3);
       expect(log[1], 'didUpdateWidget:1->2');
       expect(log[2], 'build:2');
+
+      element.unmount();
+    });
+
+    test('a didUpdateWidget that throws rejects the whole update', () {
+      final log = <String>[];
+      final owner = BuildOwner();
+      final first = _DidUpdateProbeWidget(value: 1, log: log);
+      final element = first.createElement() as StatefulElement;
+
+      element.mount(null, owner);
+      final rejected = _DidUpdateProbeWidget(value: -1, log: log);
+      expect(() => element.update(rejected), throwsArgumentError);
+
+      expect(element.widget, same(first));
+      expect(element.state.widget, same(first));
+      expect(log, ['build:1', 'didUpdateWidget:1->-1']);
+
+      owner
+        ..scheduleBuild(element)
+        ..buildScope();
+      expect(log.last, 'build:1');
+
+      element.update(_DidUpdateProbeWidget(value: 2, log: log));
+      expect(log.sublist(log.length - 2), ['didUpdateWidget:1->2', 'build:2']);
 
       element.unmount();
     });
@@ -274,6 +300,9 @@ class _DidUpdateProbeState extends State<_DidUpdateProbeWidget> {
   void didUpdateWidget(covariant _DidUpdateProbeWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     widget.log.add('didUpdateWidget:${oldWidget.value}->${widget.value}');
+    if (widget.value < 0) {
+      throw ArgumentError.value(widget.value, 'value', 'must not be negative');
+    }
   }
 
   @override

@@ -512,7 +512,15 @@ class StatefulElement extends _ElementBase {
     widget = newWidget;
     _updateGlobalKeyForUpdate(oldWidget, newWidget);
     _reconcile(() {
-      _state.updateWidget(newWidget as StatefulWidget);
+      try {
+        _state.updateWidget(newWidget as StatefulWidget);
+      } on Object {
+        // The state rejected the update and kept the old widget; so does
+        // this element, and its children stay built from it.
+        widget = oldWidget;
+        _updateGlobalKeyForUpdate(newWidget, oldWidget);
+        rethrow;
+      }
       rebuild();
     });
   }
