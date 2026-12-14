@@ -791,15 +791,26 @@ class RenderObjectElement extends Element {
 
   @override
   void update(Widget newWidget) {
+    // The rebuild this runs applies the new widget to the render object.
     super.update(newWidget);
-    final renderObjectWidget = newWidget as RenderObjectWidget;
-    renderObjectWidget.updateRenderObject(buildContext, _renderObject!);
   }
 
+  /// Applies the current widget to the render object, as Flutter does.
+  ///
+  /// This runs on every update, and when an inherited widget that
+  /// [RenderObjectWidget.createRenderObject] or
+  /// [RenderObjectWidget.updateRenderObject] read changes, so a render
+  /// object that resolves an inherited value such as the theme follows it.
+  /// During mount it does nothing: the render object does not exist yet, and
+  /// [RenderObjectWidget.createRenderObject] configures it.
   @override
   void performRebuild() {
-    // RenderObjectWidgets don't rebuild like other widgets
-    // Their updates happen through updateRenderObject
+    final renderObject = _renderObject;
+    if (renderObject == null) return;
+    (widget as RenderObjectWidget).updateRenderObject(
+      buildContext,
+      renderObject,
+    );
   }
 
   /// Attach the RenderObject to its parent in the render tree

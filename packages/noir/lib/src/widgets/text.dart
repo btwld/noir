@@ -9,6 +9,7 @@ import '../painting/text_span.dart';
 import '../painting/text_style.dart';
 import '../rendering/object.dart';
 import '../rendering/paragraph.dart';
+import 'theme.dart';
 
 /// A run of text with a single style, rendered through the terminal text
 /// pipeline.
@@ -28,7 +29,8 @@ class Text extends RenderObjectWidget {
   ///
   /// The [data] argument is required and specifies the text content.
   /// The [style] parameter controls the appearance of the text.
-  /// If [style] is null, a default style with white text is used.
+  /// If [style] is null, the text takes the enclosing [Theme]'s
+  /// [ThemeData.text] color, or white with no [Theme] above it.
   const Text(
     this.data, {
     this.style,
@@ -66,9 +68,13 @@ class Text extends RenderObjectWidget {
   /// Rich text span to display.
   final TextSpan? textSpan;
 
-  /// The style to use for this text.
+  /// The style to use for this text, and for the spans of [textSpan] that
+  /// set none.
   ///
-  /// If null, defaults to the default text style with white foreground.
+  /// If null, the text takes the enclosing [Theme]'s [ThemeData.text]
+  /// color, so it stays readable on that theme's surface, or white with no
+  /// [Theme] above it. A [TextStyle] sets its own color, white unless given
+  /// one, and a span's style replaces its parent's.
   final TextStyle? style;
 
   /// How the text should be aligned horizontally within its bounds.
@@ -94,7 +100,7 @@ class Text extends RenderObjectWidget {
   @internal
   RenderObject createRenderObject(BuildContext context) => RenderParagraph(
     text: _span(),
-    style: style ?? const TextStyle(),
+    style: style ?? unstyledTextStyle(context),
     alignment: textAlign,
     maxLines: maxLines,
     softWrap: softWrap,
@@ -110,7 +116,7 @@ class Text extends RenderObjectWidget {
     renderObject
       ..maxLines = maxLines
       ..text = _span()
-      ..style = style ?? const TextStyle()
+      ..style = style ?? unstyledTextStyle(context)
       ..alignment = textAlign
       ..softWrap = softWrap
       ..overflow = overflow
@@ -119,3 +125,21 @@ class Text extends RenderObjectWidget {
 
   TextSpan _span() => textSpan ?? TextSpan(text: data, style: style);
 }
+
+/// The style of text that sets none: the enclosing [Theme]'s
+/// [ThemeData.text] color, or white with no [Theme] above [context].
+///
+/// One palette always yields the same style instance, so an update that
+/// keeps the theme leaves the paragraph's layout alone.
+@internal
+TextStyle unstyledTextStyle(BuildContext context) {
+  final theme = Theme.maybeOf(context);
+  if (theme == null || theme.text == const TextStyle().color) {
+    return const TextStyle();
+  }
+  return _unstyledTextStyles[theme] ??= TextStyle(color: theme.text);
+}
+
+final Expando<TextStyle> _unstyledTextStyles = Expando<TextStyle>(
+  'unstyled text style',
+);

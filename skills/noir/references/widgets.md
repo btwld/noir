@@ -756,7 +756,9 @@ const Text(
 const Text.rich(TextSpan textSpan, { /* same styling args */ })
 ```
 
-`style` defaults to white foreground when omitted.
+When `style` is omitted, the text takes the enclosing `Theme`'s `text`
+color, or white with no `Theme` above it. A `TextStyle` sets its own
+color, white unless given one, and a span's style replaces its parent's.
 
 ### TextStyle
 
