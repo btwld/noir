@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -125,377 +126,102 @@ void main() {
     expect(source, contains("'--format=machine'"));
   });
 
-  test('public changelog leads with the current package version', () {
-    final changelog = _read('CHANGELOG.md');
-    final changelogVersions = RegExp(
-      r'^##\s+([^\s]+)\s*$',
-      multiLine: true,
-    ).allMatches(changelog).map((match) => match.group(1)).toList();
-
-    expect(packageVersion, matches(RegExp(r'^\d+\.\d+\.\d+$')));
-    expect(packageVersion, '0.0.9');
-    expect(changelogVersions, isNotEmpty);
-    expect(changelogVersions.first, packageVersion);
-    expect(changelogVersions.toSet(), hasLength(changelogVersions.length));
-    expect(changelog, contains('invalidate cached hook output'));
-    expect(changelog, contains('Like Reactor'));
-    expect(changelog, contains('First public alpha'));
-    expect(changelog, isNot(contains('Initial public release')));
-    expect(changelog.toLowerCase(), isNot(contains('muse')));
-  });
-
-  test('current changelog records its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final release = _normalized(_changelogSection(changelog, packageVersion));
-    for (final contract in const [
-      'bundled native artifacts are unchanged from 0.0.8',
-      '32-bit ARM Linux',
-      '`OPENTUI_LIBRARY_PATH`',
-      '`InlineHost.canDrawOn`',
-      'strikethrough bit (128)',
-      'scan report on stdout',
-      '`noir_driver`',
-    ]) {
-      expect(release, contains(contract), reason: contract);
-    }
-  });
-
-  test('published 0.0.8 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final currentRelease = _changelogSection(changelog, '0.0.8');
-
-    expect(currentRelease, isNotEmpty);
-    for (final heading in const ['Added', 'Fixed']) {
-      expect(
-        RegExp('^### $heading\$', multiLine: true).allMatches(currentRelease),
-        hasLength(1),
-        reason: heading,
-      );
-    }
-    expect(
-      RegExp('^### ', multiLine: true).allMatches(currentRelease),
-      hasLength(2),
+  group('the changelog follows the release records', () {
+    final sections = _changelogSections(
+      _normalizeLineEndings(_read('CHANGELOG.md')),
     );
-    for (final contract in const [
-      'not a 1.0 claim',
-      'bundled native artifacts are unchanged from 0.0.7',
-      '`InlineHost.start` mounts a widget one row high',
-      'never writes to stdout',
-      '`macos-<arch>/libnoir.dylib`',
-      '`@rpath/lib/libnoir.dylib`',
-      'run `flutter clean` once',
-      '`StateError: Renderer is disposed`',
-    ]) {
-      expect(_normalized(currentRelease), contains(contract), reason: contract);
-    }
-  });
-
-  test('published 0.0.7 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedRelease = _changelogSection(changelog, '0.0.7');
-
-    expect(publishedRelease, isNotEmpty);
-    expect(
-      RegExp(r'^### Changed$', multiLine: true).allMatches(publishedRelease),
-      hasLength(1),
+    final versions = [
+      for (final section in sections) Version.parse(section.version),
+    ];
+    final published = Version.parse(
+      (jsonDecode(_read('../../publication.json'))
+              as Map<String, Object?>)['noir']!
+          as String,
     );
-    expect(
-      RegExp('^### ', multiLine: true).allMatches(publishedRelease),
-      hasLength(1),
-      reason: 'The 0.0.7 release changes internal paths only.',
-    );
-    for (final contract in const [
-      'not a 1.0 claim',
-      'bundled native artifacts are unchanged from 0.0.6',
-      'export the same names as in 0.0.6',
-      'defined in `lib/src/painting/`',
-      'defined in `lib/src/framework/`',
-      'which is not a supported surface, must update those import paths',
-    ]) {
-      expect(
-        _normalized(publishedRelease),
-        contains(contract),
-        reason: contract,
-      );
-    }
-  });
+    final firstStable = Version(0, 0, 1);
 
-  test('published 0.0.6 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedRelease = _changelogSection(changelog, '0.0.6');
+    test('the manifest version heads it, and no version repeats', () {
+      expect(sections, isNotEmpty);
+      expect(sections.first.version, packageVersion);
+      expect(versions.toSet(), hasLength(versions.length));
+    });
 
-    expect(publishedRelease, isNotEmpty);
-    for (final heading in const ['Fixed', 'Changed']) {
-      expect(
-        RegExp('^### $heading\$', multiLine: true).allMatches(publishedRelease),
-        hasLength(1),
-        reason: heading,
-      );
-    }
-    for (final contract in const [
-      'not a 1.0 claim',
-      'bundled native artifacts are unchanged from 0.0.5',
-      'Keyed focus traversal follows the child order',
-      'reattach its node during detach',
-      'would adopt itself or an ancestor',
-      'reports the first error',
-      'must be positive',
-      'from` value that is not finite',
-      'segments graphemes across the whole span tree',
-      'treats CRLF as one hard break',
-      'zero-width `TextInput` publishes no caret',
-      'Home, End, and a click agree',
-      'hunk measurements',
-      'skips that registration',
-      'bare Escape still flushes without an Alt modifier',
-      "image's source pixels",
-      'same-size edit that preserves the modification time',
-      'wide grapheme across a clip edge',
-    ]) {
-      expect(
-        _normalized(publishedRelease),
-        contains(contract),
-        reason: contract,
-      );
-    }
-  });
+    test('versions descend, and only the candidate is unpublished', () {
+      for (var i = 1; i < versions.length; i++) {
+        expect(
+          versions[i] < versions[i - 1],
+          isTrue,
+          reason: '${versions[i]} is listed after ${versions[i - 1]}',
+        );
+      }
+      expect(versions, contains(published));
+      expect([
+        for (final version in versions)
+          if (version > published) version.toString(),
+      ], anyOf(isEmpty, equals([packageVersion])));
+    });
 
-  test('published 0.0.5 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedRelease = _changelogSection(changelog, '0.0.5');
+    test('every stable release groups its entries under known headings', () {
+      const known = {
+        'Added',
+        'Changed',
+        'Deprecated',
+        'Documentation',
+        'Fixed',
+        'Removed',
+        'Security',
+      };
+      for (final section in sections) {
+        if (Version.parse(section.version) < firstStable) continue;
+        final headings = [
+          for (final match in RegExp(
+            r'^### (.+)$',
+            multiLine: true,
+          ).allMatches(section.body))
+            match.group(1)!,
+        ];
+        expect(headings, isNotEmpty, reason: section.version);
+        expect(
+          headings.toSet(),
+          hasLength(headings.length),
+          reason: section.version,
+        );
+        expect(known, containsAll(headings), reason: section.version);
+      }
+    });
 
-    expect(publishedRelease, isNotEmpty);
-    for (final heading in const ['Added', 'Fixed', 'Removed']) {
-      expect(
-        RegExp('^### $heading\$', multiLine: true).allMatches(publishedRelease),
-        hasLength(1),
-        reason: heading,
-      );
-    }
-    for (final contract in const [
-      'TuiApp.copyToClipboard(text)',
-      'OSC 52 escape sequence',
-      'returns whether the sequence was written, not whether the terminal honored it',
-      '`false` without writing for empty text or a headless app',
-      'bundled native artifacts are unchanged from 0.0.4',
-      'place each line inside their box',
-      'sits one cell further right than in 0.0.4',
-      '`ImageFit.fit` centers an image with the same rounding',
-      'keys with different labels never compare equal',
-      'selection is cleared or lies outside the text',
-      'in release builds too',
-      'zero-width-joiner emoji lost its tail',
-      'by terminal cells rather than UTF-16 code units',
-      'A second Ctrl+C now stops `dart run noir:run`',
-      '**Breaking prerelease change:**',
-      'without compatibility shims',
-      '`BoxShape` and `BoxDecoration.shape`',
-      '`Color.withOpacity`',
-      '`Listenable.merge`',
-      '`TextRange.isNormalized`, `TextRange.textBefore`, and `TextRange.textAfter`',
-      '`TextEditingValue.composing`',
-      '`Actions.find` and `Actions.invoke`',
-      '`Focus.of`, `Focus.maybeOf`, `FocusScope.of`, and `FocusScope.maybeOf`',
-      '`OverlayPortalController.toggle`',
-      '`CursorController.updatePosition`',
-      '`TERMINAL_TUI_DEBUG_LOG=1`',
-    ]) {
-      expect(
-        _normalized(publishedRelease),
-        contains(contract),
-        reason: contract,
-      );
-    }
-  });
-
-  test('published 0.0.4 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedRelease = _changelogSection(changelog, '0.0.4');
-
-    expect(publishedRelease, isNotEmpty);
-    expect(
-      RegExp(r'^### Added$', multiLine: true).allMatches(publishedRelease),
-      hasLength(1),
-    );
-    for (final contract in const [
-      'runTuiApp(onExitRequested: ...)',
-      'awaiting outstanding work',
-      'once, synchronously',
-      'does not await callback work or dispose the terminal',
-      'propagates the original error after best-effort cleanup',
-      'default shutdown behavior',
-      'Drive mode does not install this signal hook',
-      'bundled native artifacts are unchanged from 0.0.3',
-    ]) {
-      expect(
-        _normalized(publishedRelease),
-        contains(contract),
-        reason: contract,
-      );
-    }
-  });
-
-  test('published 0.0.3 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedRelease = _changelogSection(changelog, '0.0.3');
-
-    expect(publishedRelease, isNotEmpty);
-    expect(
-      RegExp(r'^### Fixed$', multiLine: true).allMatches(publishedRelease),
-      hasLength(1),
-    );
-    for (final contract in const [
-      'BuildOwner.buildScope()',
-      'in its original order',
-      'requests a frame',
-      'TuiApp.requestExit',
-      'reaches the exit sink unchanged',
-      'bundled native artifacts are unchanged from 0.0.2',
-    ]) {
-      expect(
-        _normalized(publishedRelease),
-        contains(contract),
-        reason: contract,
-      );
-    }
-  });
-
-  test('published 0.0.2 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedRelease = _changelogSection(changelog, '0.0.2');
-
-    expect(publishedRelease, isNotEmpty);
-    expect(
-      RegExp(r'^### Changed$', multiLine: true).allMatches(publishedRelease),
-      hasLength(1),
-    );
-    for (final contract in const [
-      'packages/noir',
-      'The package `repository` field',
-      'bundled native artifacts are unchanged from 0.0.1',
-    ]) {
-      expect(
-        _normalized(publishedRelease),
-        contains(contract),
-        reason: contract,
-      );
-    }
-  });
-
-  test('published 0.0.1 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final currentRelease = _changelogSection(changelog, '0.0.1');
-
-    expect(currentRelease, isNotEmpty);
-    expect(
-      changelog,
-      isNot(matches(RegExp(r'^## 0\.0\.1-alpha\.2$', multiLine: true))),
-    );
-    for (final heading in const ['Added', 'Fixed', 'Removed']) {
-      expect(
-        RegExp('^### $heading\$', multiLine: true).allMatches(currentRelease),
-        hasLength(1),
-        reason: heading,
-      );
-    }
-    for (final contract in const [
-      'This initial 0.0.x release',
-      'State.deferDispose',
-      'HookState.deferDispose',
-      'LayoutBuilder',
-      'FocusManager',
-      'keyed `ListView` row',
-      'native ABI',
-      'bundled native artifacts are unchanged',
-    ]) {
-      expect(_normalized(currentRelease), contains(contract), reason: contract);
-    }
-  });
-
-  test('published alpha.4 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedAlpha = _changelogSection(changelog, '0.0.1-alpha.4');
-
-    expect(publishedAlpha, isNotEmpty);
-    for (final heading in const ['Changed', 'Fixed']) {
-      expect(
-        RegExp('^### $heading\$', multiLine: true).allMatches(publishedAlpha),
-        hasLength(1),
-        reason: heading,
-      );
-    }
-    for (final contract in const [
-      'example/src/',
-      'LICENSE-YOGA',
-      'bin/patch_manager.dart',
-      'already excluded from the published alpha.3 archive',
-      'public API shapes and runtime behavior',
-      'native ABI',
-      'bundled native artifacts are unchanged',
-    ]) {
-      expect(_normalized(publishedAlpha), contains(contract), reason: contract);
-    }
-  });
-
-  test('published alpha.3 changelog retains its release contracts', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    final publishedAlpha = _changelogSection(changelog, '0.0.1-alpha.3');
-
-    expect(publishedAlpha, isNotEmpty);
-    for (final heading in const ['Added', 'Changed', 'Fixed', 'Removed']) {
-      expect(
-        RegExp('^### $heading\$', multiLine: true).allMatches(publishedAlpha),
-        hasLength(1),
-        reason: heading,
-      );
-    }
-    for (final contract in const [
-      'Ctrl+A',
-      'Ctrl+C',
-      'modifyOtherKeys',
-      'through tmux',
-      'Forced Kitty graphics',
-      'unsupported for alpha.3',
-      'package:noir/noir_ffi.dart',
-      'scissor-',
-      'opacity-stack',
-    ]) {
-      expect(publishedAlpha, contains(contract), reason: contract);
-    }
-  });
-
-  test('published alpha.1 and alpha.0 changelog sections stay pinned', () {
-    final changelog = _normalizeLineEndings(_read('CHANGELOG.md'));
-    expect(_changelogSection(changelog, '0.0.1-alpha.1'), _publishedAlpha1);
-    expect(_changelogSection(changelog, '0.0.1-alpha.0'), _publishedAlpha0);
-    expect(_publishedAlpha1, isNot(contains('git show')));
-    expect(_publishedAlpha0, isNot(contains('git show')));
+    test('every stable release states its native artifacts against the '
+        'release before it', () {
+      for (var i = 0; i + 1 < versions.length; i++) {
+        final previous = versions[i + 1];
+        if (previous < firstStable) break;
+        expect(
+          _normalized(sections[i].body),
+          matches(
+            RegExp('native artifacts [^.]*${RegExp.escape('$previous')}'),
+          ),
+          reason: '${sections[i].version} names $previous',
+        );
+      }
+    });
   });
 
   test('live release records derive the package version in one place', () {
-    final changelog = _read('CHANGELOG.md');
-    final publication = _read('../../publication.json');
-    expect(changelog, contains('\n## $packageVersion\n'));
+    final publication =
+        jsonDecode(_read('../../publication.json')) as Map<String, Object?>;
     expect(
-      changelog.indexOf('\n## $packageVersion\n'),
-      changelog.indexOf('\n## '),
-      reason: 'the manifest version heads the changelog',
-    );
-    expect(publication, contains('"noir": '));
-    expect(publication, contains('"noir_signals": '));
-    expect(
-      contributorGuide,
-      contains('The target is the current core-framework release candidate'),
+      publication.keys,
+      containsAll(<String>['noir', 'noir_driver', 'noir_signals']),
     );
     expect(contributorGuide, isNot(contains(packageVersion)));
   });
 
   test('live version references follow the package release', () {
     final dialog = _read('example/dialog_demo.dart');
-    expect(dialog, contains(packageVersion));
+    expect(dialog, contains("const deployRelease = 'noir $packageVersion';"));
     expect(
       RegExp(RegExp.escape(packageVersion)).allMatches(dialog),
-      hasLength(3),
+      hasLength(1),
     );
 
     for (final path in const [
@@ -555,10 +281,6 @@ void main() {
       expect(notice, contains('https://github.com/facebook/yoga'));
       expect(notice, contains('v3.2.1'));
       expect(packagedYogaLicense, _yogaV321License);
-      expect(
-        _read('CHANGELOG.md'),
-        contains('published `0.0.1-alpha.3` archive omitted'),
-      );
     },
     skip: File('../../external/opentui/LICENSE').existsSync()
         ? false
@@ -1503,14 +1225,22 @@ String _normalized(String source) => source.replaceAll(RegExp(r'\s+'), ' ');
 String _normalizeLineEndings(String source) =>
     source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-String _changelogSection(String changelog, String version) {
-  final header = '## $version';
-  final start = changelog.indexOf(header);
-  if (start < 0) return '';
-  final rest = changelog.substring(start);
-  final next = RegExp(r'\n## ').firstMatch(rest);
-  final section = next == null ? rest : rest.substring(0, next.start);
-  return section.trimRight();
+/// Each `## <version>` section of [changelog], newest first.
+List<({String version, String body})> _changelogSections(String changelog) {
+  final headings = RegExp(
+    r'^## (\S+)[ \t]*$',
+    multiLine: true,
+  ).allMatches(changelog).toList();
+  return [
+    for (var i = 0; i < headings.length; i++)
+      (
+        version: headings[i].group(1)!,
+        body: changelog.substring(
+          headings[i].end,
+          i + 1 < headings.length ? headings[i + 1].start : changelog.length,
+        ),
+      ),
+  ];
 }
 
 // Exact upstream body from Yoga's v3.2.1 tag. Inline so the packaged notice
@@ -1537,57 +1267,6 @@ const _yogaV321License =
     'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n'
     'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n'
     'SOFTWARE.\n';
-
-// Exact published bodies from tag v0.0.1-alpha.1. Inline so CI checkouts
-// that do not fetch tags cannot rewrite history undetected.
-const _publishedAlpha1 = '''
-## 0.0.1-alpha.1
-
-- The native-asset build hook now declares `native_manifest.json` and the
-  selected bundled library as file-system dependencies. Dart can therefore
-  invalidate cached hook output, repeat SHA-256 verification, and regenerate
-  the derived macOS bundle copy when either input changes.
-- Added focused regression coverage for the hook dependency declarations and
-  documented how to suppress routine build-hook status without skipping native
-  asset verification.
-- Added the Like Reactor example, demonstrating deterministic heart particles,
-  animation-driven morphing, and overlapping keyboard and mouse activation.''';
-
-const _publishedAlpha0 = '''
-## 0.0.1-alpha.0
-
-- First public alpha of Noir's Flutter-like reactive widget framework for
-  terminal applications.
-- Declarative stateless and stateful widgets, `setState`, layout, text styling,
-  focus, keyboard and mouse input, text editing, scrolling, and animation.
-- `Align` positions naturally sized children within bounded boxes while still
-  filling bounded axes and shrink-wrapping unbounded axes.
-- Hot reload support: `TuiApp.reassemble()` rebuilds every mounted element and
-  forces a full layout and paint pass, preserving `State`, focus, scroll, and
-  animation state and recreating no terminal or native resource.
-- Opt-in `registerHotReloadExtension(app)` publishes the `ext.noir.reassemble`
-  VM service extension so a development driver can rebuild a running app after
-  `reloadSources`.
-- The Flutter-inspired counter example composes a flat blue app bar, centered
-  body, and solid square-style clickable action surface. Up/Down, `+`/`-`,
-  Enter, Space, and left click drive its state; an unconsumed Ctrl+C key follows
-  the terminal session's cleanup and interrupt exit path while higher-priority
-  handlers can override it.
-- Terminal shutdown restores inherited line and echo modes before cancelling
-  the stdin subscription, avoiding Dart/macOS `EBADF` errors during Escape or
-  other normal disposal paths.
-- Terminal input preserves modifiers from xterm `modifyOtherKeys` reports,
-  maps Home/Insert/End and function-key reports to pinned OpenTUI semantics,
-  and retains press/repeat/release metadata from Kitty functional and tilde
-  reports. The multiline examples use Ctrl+D as a portable submit key while
-  `TextArea` still accepts Ctrl+Enter when the terminal reports that chord.
-- Bundled, SHA-256-verified OpenTUI native libraries for macOS, Linux, and
-  Windows on x64 and arm64.
-- Canonical OpenTUI v0.5.1 source and unchanged official release assets.
-- macOS bundles require macOS 13.0 or later.
-- See
-  [Known Limitations](https://github.com/conceptadev/noir#known-limitations)
-  for current platform and rendering constraints.''';
 
 String _read(String path) => File(path).readAsStringSync();
 

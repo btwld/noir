@@ -9,6 +9,9 @@ import 'src/shared/demo_scaffold.dart';
 
 void main() => runTuiApp(const DialogDemoApp(), enableMouse: true);
 
+/// The release the demo offers to deploy. It follows the package version.
+const deployRelease = 'noir 0.0.9';
+
 /// A confirmation dialog composed from Noir's public overlay and focus APIs.
 class DialogDemoApp extends StatefulWidget {
   const DialogDemoApp({super.key});
@@ -47,7 +50,7 @@ class _DialogDemoAppState extends State<DialogDemoApp> {
 
   void _deploy() {
     setState(() {
-      _status = 'Deployment scheduled for noir 0.0.9.';
+      _status = 'Deployment scheduled for $deployRelease.';
     });
     _closeDialog();
   }
@@ -71,7 +74,7 @@ class _DialogDemoAppState extends State<DialogDemoApp> {
               children: [
                 const Expanded(
                   child: Text(
-                    'noir 0.0.9 · ready for review',
+                    '$deployRelease · ready for review',
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
@@ -114,7 +117,7 @@ class _DialogDemoAppState extends State<DialogDemoApp> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Deploy noir 0.0.9 to production?',
+            'Deploy $deployRelease to production?',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           Text(
