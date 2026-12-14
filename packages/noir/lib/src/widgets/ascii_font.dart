@@ -212,8 +212,10 @@ final class RenderAsciiFont extends RenderBox {
       final lines = glyph ?? fallback;
       final glyphWidth = _glyphWidth(lines);
       final sourceEnd = sourceOffset + source.length;
+      // An empty selection covers nothing, even inside a grapheme.
       final selected =
           selection != null &&
+          selection.start < selection.end &&
           sourceOffset < selection.end &&
           sourceEnd > selection.start;
       final selectionBackground = selected ? selection.backgroundColor : null;
