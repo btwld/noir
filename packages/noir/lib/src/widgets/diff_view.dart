@@ -618,11 +618,16 @@ final class _DiffViewState extends State<DiffView>
         widget.showLineNumbers != oldWidget.showLineNumbers ||
         widget.splitColumnWidth != oldWidget.splitColumnWidth;
     if (presentationChanged) {
+      final previousText = _presentation.text;
       _presentation = _buildPresentation(widget);
-      final selection = _selection;
-      if (selection != null && selection.end > _presentation.text.length) {
-        _selection = null;
-        widget.onSelectionChanged?.call(null);
+      if (_presentation.text != previousText) {
+        // Offsets into replaced text may name other graphemes, or none, so a
+        // selection or drag that began before the replacement ends with it.
+        _dragging = false;
+        if (_selection != null) {
+          _selection = null;
+          widget.onSelectionChanged?.call(null);
+        }
       }
       _refreshHighlights();
     } else if (!identical(widget.highlighter, oldWidget.highlighter) ||

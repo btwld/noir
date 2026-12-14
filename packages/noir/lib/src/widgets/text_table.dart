@@ -154,16 +154,29 @@ final class _TextTableState extends State<TextTable>
   TextSelection? _selection;
   bool _dragging = false;
 
+  /// Row-major text the current selection offsets refer to.
+  late String _plainText;
+
   @override
   FocusNode? get widgetFocusNode => widget.focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _plainText = serializeTextTableContent(widget.content);
+  }
 
   @override
   void didUpdateWidget(TextTable oldWidget) {
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
     final plainText = serializeTextTableContent(widget.content);
-    final selection = _selection;
-    if (selection != null && selection.end > plainText.length) {
+    if (plainText == _plainText) return;
+    _plainText = plainText;
+    // Offsets into replaced text may name other graphemes, or none, so a
+    // selection or drag that began before the replacement ends with it.
+    _dragging = false;
+    if (_selection != null) {
       _selection = null;
       widget.onSelectionChanged?.call(null);
     }

@@ -638,11 +638,16 @@ final class _DisplayListEncoder {
     return run.style.backgroundColor ?? Color.transparent;
   }
 
+  /// Whether the half-open selection covers any unit of a cluster's source
+  /// range. An empty selection covers nothing, even inside a cluster.
   bool _selectionIntersects(
     TextHighlight selection,
     int sourceStart,
     int sourceEnd,
-  ) => sourceStart < selection.end && sourceEnd > selection.start;
+  ) =>
+      selection.start < selection.end &&
+      sourceStart < selection.end &&
+      sourceEnd > selection.start;
 
   Buffer _targetFor(Buffer buffer, Rect? clip) {
     final bufferClip = Rect.fromLTWH(0, 0, buffer.width, buffer.height);

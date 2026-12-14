@@ -535,10 +535,10 @@ final class _DocumentViewState extends State<DocumentView>
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
     if (widget.plainText != oldWidget.plainText) {
-      final selection = _selection;
-      if (selection != null && selection.end > widget.plainText.length) {
-        _setSelection(null);
-      }
+      // Offsets into replaced text may name other graphemes, or none, so a
+      // selection or drag that began before the replacement ends with it.
+      _dragging = false;
+      _setSelection(null);
     }
   }
 
