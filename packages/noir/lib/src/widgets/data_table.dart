@@ -154,6 +154,9 @@ class DataTable extends StatefulWidget {
   final int? selectedIndex;
 
   /// Column currently marked as sorted, or null for none.
+  ///
+  /// The sorted header shows its direction arrow after the label. The arrow
+  /// keeps its cell in a narrow column, where the label ellipsizes before it.
   final int? sortColumnIndex;
 
   /// Direction of the arrow drawn on [sortColumnIndex].
@@ -224,24 +227,31 @@ class _DataTableState extends State<DataTable> {
 
   Widget _headerCell(int index, ThemeData theme) {
     final column = widget.columns[index];
-    final sorted = widget.sortColumnIndex == index;
-    final arrow = sorted
-        ? (widget.sortAscending ? _ascending : _descending)
-        : '';
+    final style = TextStyle(color: theme.text, fontWeight: FontWeight.bold);
+    Widget label = Text(
+      column.label,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    if (widget.sortColumnIndex == index) {
+      // The arrow is laid out first and keeps its cell; the label ellipsizes
+      // in whatever the column has left. Appending the arrow to the label
+      // text would let a narrow column's ellipsis swallow it.
+      label = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: label),
+          Text(widget.sortAscending ? _ascending : _descending, style: style),
+        ],
+      );
+    }
     return PointerListener(
       onPointerDown: (event) {
         if (event.button == MouseButton.left) _handleHeaderClick(index);
       },
-      child: _aligned(
-        index,
-        Text(
-          '${column.label}$arrow',
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: theme.text, fontWeight: FontWeight.bold),
-        ),
-      ),
+      child: _aligned(index, label),
     );
   }
 

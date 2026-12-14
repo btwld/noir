@@ -324,6 +324,102 @@ void main() {
       }
     });
 
+    test('a sorted label too wide for its column keeps the arrow', () {
+      final capture = BufferCapture(width: 24, height: 4);
+      try {
+        String headerOf(DataColumn column, {required bool ascending}) {
+          final frame = capture.capture(
+            SizedBox(
+              width: 12,
+              child: DataTable(
+                columns: [
+                  column,
+                  const DataColumn(label: 'x'),
+                ],
+                rowCount: 1,
+                height: 2,
+                sortColumnIndex: 0,
+                sortAscending: ascending,
+                cellBuilder: (context, row, index) => Text(
+                  index == 0 ? 'abcdefgh' : 'x',
+                  maxLines: 1,
+                  softWrap: false,
+                ),
+              ),
+            ),
+          );
+          // The first column spans the first five cells.
+          expect(frame.getRegion(0, 1, 5, 1), 'abcde');
+          return frame.getRegion(0, 0, 5, 1);
+        }
+
+        // The arrow owns the column's last cell; the label ellipsizes in
+        // the cells before it instead of swallowing the arrow.
+        expect(
+          headerOf(
+            const DataColumn(label: 'bytes', width: 5),
+            ascending: false,
+          ),
+          'b...▼',
+        );
+        expect(
+          headerOf(
+            const DataColumn(
+              label: 'longlabel',
+              width: 5,
+              alignment: Alignment.centerRight,
+            ),
+            ascending: true,
+          ),
+          'l...▲',
+        );
+        // A label that fits keeps the arrow beside it.
+        expect(
+          headerOf(
+            const DataColumn(
+              label: 'qty',
+              width: 5,
+              alignment: Alignment.centerRight,
+            ),
+            ascending: true,
+          ),
+          ' qty▲',
+        );
+        expect(
+          headerOf(const DataColumn(label: 'id', width: 5), ascending: true),
+          'id▲  ',
+        );
+      } finally {
+        capture.dispose();
+      }
+    });
+
+    test('a one-cell sorted column shows only its arrow', () {
+      final capture = BufferCapture(width: 12, height: 3);
+      try {
+        final frame = capture.capture(
+          SizedBox(
+            width: 12,
+            child: DataTable(
+              columns: const [
+                DataColumn(label: 'name', width: 1),
+                DataColumn(label: 'rest'),
+              ],
+              rowCount: 1,
+              height: 2,
+              sortColumnIndex: 0,
+              cellBuilder: (context, row, index) => const Text('z'),
+            ),
+          ),
+        );
+        expect(frame.getChar(0, 0), '▲');
+        expect(frame.getChar(1, 0), ' ', reason: 'the column spacing stays');
+        expect(frame.getRegion(2, 0, 4, 1), 'rest');
+      } finally {
+        capture.dispose();
+      }
+    });
+
     test(
       'clicking a sortable header asks for ascending, then reverses',
       () async {
