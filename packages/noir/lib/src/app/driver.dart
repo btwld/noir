@@ -109,7 +109,11 @@ final class DriverHost {
     required StdinInputDriver inputDriver,
     required Stream<List<int>>? parentLink,
     required void Function(int exitCode) exitProcess,
-  }) : _binding = binding,
+    required Duration Function() clock,
+    required Future<void> Function(Duration duration) sleep,
+  }) : _clock = clock,
+       _sleep = sleep,
+       _binding = binding,
        _renderer = renderer,
        _presented = presented,
        _createFrameRenderer = createFrameRenderer,
@@ -140,6 +144,9 @@ final class DriverHost {
   /// [createFrameRenderer] creates the host's own renderers: the presented
   /// copy, its replacement after a resize, and the one-shot renderer of a
   /// frame that shows an image. It defaults to a testing renderer.
+  ///
+  /// [clock] reads a monotonic time and [sleep] waits, for [waitStable];
+  /// they default to a stopwatch the host starts and a timer.
   factory DriverHost.create({
     required int width,
     required int height,
@@ -147,6 +154,8 @@ final class DriverHost {
     @visibleForTesting void Function(int exitCode)? exitProcess,
     @visibleForTesting
     Renderer Function(int width, int height)? createFrameRenderer,
+    @visibleForTesting Duration Function()? clock,
+    @visibleForTesting Future<void> Function(Duration duration)? sleep,
   }) {
     final createFrame = createFrameRenderer ?? _createTestingRenderer;
     final renderer = Renderer.create(width, height, testing: true);
@@ -175,6 +184,8 @@ final class DriverHost {
         inputDriver: StdinInputDriver(binding.inputManager.dispatcher),
         parentLink: parentLink,
         exitProcess: exitProcess ?? io.exit,
+        clock: clock ?? _monotonicClock(),
+        sleep: sleep ?? Future<void>.delayed,
       );
     } on Object catch (error, stackTrace) {
       for (final owned in [?presented, renderer]) {
@@ -191,6 +202,12 @@ final class DriverHost {
   static Renderer _createTestingRenderer(int width, int height) =>
       Renderer.create(width, height, testing: true);
 
+  /// A monotonic clock, so a wall-clock change cannot move a deadline.
+  static Duration Function() _monotonicClock() {
+    final stopwatch = Stopwatch()..start();
+    return () => stopwatch.elapsed;
+  }
+
   static const Duration _keepAliveInterval = Duration(milliseconds: 50);
   static const Duration _stabilityPollInterval = Duration(milliseconds: 25);
   static const Duration _quitDelay = Duration(milliseconds: 50);
@@ -202,6 +219,8 @@ final class DriverHost {
   /// land in the gap between injection and dispatch.
   static const int _quietPollsRequired = 2;
 
+  final Duration Function() _clock;
+  final Future<void> Function(Duration duration) _sleep;
   final TuiBinding _binding;
   final Renderer _renderer;
   final Renderer Function(int width, int height) _createFrameRenderer;
@@ -522,18 +541,26 @@ final class DriverHost {
   /// Awaiting between polls is what lets the app's own frame timers run, so a
   /// driver that calls this after sending input observes the resulting frame.
   /// The timeout is measured on a monotonic clock, so a wall-clock change
-  /// cannot end the wait early or stretch it.
+  /// cannot end the wait early or stretch it. No sleep runs past the time
+  /// left, and a poll that wakes after the deadline does not count, so
+  /// `stable: true` always describes a poll inside the budget.
   Future<Map<String, Object?>> waitStable({int timeoutMs = 2000}) async {
     _checkNotDisposed();
     final timeout = Duration(milliseconds: timeoutMs);
-    final elapsed = Stopwatch()..start();
+    final start = _clock();
     var quietPolls = 0;
     while (quietPolls < _quietPollsRequired) {
-      if (elapsed.elapsed >= timeout) {
+      final remaining = timeout - (_clock() - start);
+      if (remaining <= Duration.zero) {
         return _stability(stable: false);
       }
-      await Future<void>.delayed(_stabilityPollInterval);
+      await _sleep(
+        remaining < _stabilityPollInterval ? remaining : _stabilityPollInterval,
+      );
       _checkNotDisposed();
+      if (_clock() - start > timeout) {
+        return _stability(stable: false);
+      }
       quietPolls = _binding.debugHasScheduledFrame ? 0 : quietPolls + 1;
     }
     return _stability(stable: true);
