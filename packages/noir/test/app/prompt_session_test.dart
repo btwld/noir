@@ -758,6 +758,46 @@ void main() {
       });
     }
 
+    test(
+      "the terminal's own colors, so its theme keeps them readable",
+      () async {
+        final t = _Terminal();
+        final session = t.open();
+        final answer = session.select(
+          'Pick',
+          options: const [
+            PromptOption(value: 1, label: 'one', hint: 'first'),
+            PromptOption(value: 2, label: 'two'),
+          ],
+        );
+        await t.settle();
+        final drawn = t.writes.join();
+        expect(drawn, isNot(contains('38;2;')), reason: 'no fixed RGB shades');
+        expect(drawn, contains('\x1b[0;36m◆'), reason: 'cyan, as themed');
+        expect(drawn, contains('\x1b[0;2m'), reason: 'secondary text is dim');
+        t.type('\r');
+        await answer;
+        expect(t.writes.last, contains('\x1b[0;32m◇'));
+        expect(t.writes.join(), isNot(contains('38;2;')));
+        await session.close();
+      },
+    );
+
+    test('without color, a placeholder and hints are still dim', () async {
+      final t = _Terminal();
+      final session = t.open(colors: false);
+      final answer = session.text('Name', placeholder: 'my_app');
+      await t.settle();
+      expect(t.screen.lines, ['◆ Name', '  my_app']);
+      expect(t.writes.join(), contains('\x1b[0;2mmy_app'));
+      t.type('x');
+      await t.settle();
+      expect(t.screen.lines, ['◆ Name', '  x'], reason: 'gone once typing');
+      t.type('\r');
+      await answer;
+      await session.close();
+    });
+
     test('monochrome output writes no color', () async {
       final t = _Terminal();
       final session = t.open(colors: false);

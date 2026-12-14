@@ -34,9 +34,12 @@ const int _visibleOnBlank = Attr.underline | Attr.reverse | Attr.strike;
 ///
 /// The sequence starts with a reset, so it does not depend on what a terminal
 /// had selected before it. A null color stays at the terminal's default.
+/// [foregroundCode], when given, selects one of the terminal's own colors by
+/// its SGR code, such as 36 for cyan, in place of [foreground].
 String sgrSequence({
   required int attributes,
   SgrColor? foreground,
+  int? foregroundCode,
   SgrColor? background,
 }) {
   final codes = <int>[
@@ -48,7 +51,9 @@ String sgrSequence({
     if (attributes & Attr.blink != 0) 5,
     if (attributes & Attr.reverse != 0) 7,
     if (attributes & Attr.strike != 0) 9,
-    if (foreground != null) ...<int>[
+    if (foregroundCode != null)
+      foregroundCode
+    else if (foreground != null) ...<int>[
       38,
       2,
       foreground.red,
@@ -142,12 +147,23 @@ String _cellText(Buffer buffer, int cellIndex) {
 /// the backdrop OpenTUI itself blends with. A partly transparent background
 /// is written as its RGB channels.
 ///
+/// A foreground whose channels, after blending, are a key of
+/// [terminalColors] is written as the SGR code it maps to, one of the
+/// terminal's own colors such as 36 for cyan, rather than as RGB. The
+/// terminal's theme then picks the shade, which keeps text readable for a
+/// caller that does not know the terminal's background, such as a prompt
+/// drawn among the user's own output.
+///
 /// With [colors] false every color is left at the terminal default, and
 /// attributes such as bold and underline are still written.
 ///
 /// A cell whose text holds a control character is written as a space, so
 /// cell content can never start a control sequence of its own.
-String encodeAnsiRow(Iterable<AnsiRowCell> cells, {bool colors = true}) {
+String encodeAnsiRow(
+  Iterable<AnsiRowCell> cells, {
+  bool colors = true,
+  Map<SgrColor, int> terminalColors = const <SgrColor, int>{},
+}) {
   final row = cells.toList(growable: false);
   var end = row.length;
   while (end > 0 && _isBlank(row[end - 1], colors: colors)) {
@@ -163,10 +179,13 @@ String encodeAnsiRow(Iterable<AnsiRowCell> cells, {bool colors = true}) {
     }
     final style = _styleOf(cell, colors: colors);
     if (style != selected) {
+      final foreground = style.foreground;
+      final code = foreground == null ? null : terminalColors[foreground];
       output.write(
         sgrSequence(
           attributes: style.attributes,
-          foreground: style.foreground,
+          foreground: foreground,
+          foregroundCode: code,
           background: style.background,
         ),
       );

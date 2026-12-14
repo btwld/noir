@@ -13,6 +13,7 @@ import '../core/color.dart';
 import '../core/input.dart';
 import '../core/renderer.dart';
 import '../core/stdin_input_driver.dart';
+import '../core/terminal_style.dart';
 import '../foundation/change_notifier.dart';
 import '../foundation/first_error.dart';
 import '../foundation/text_editing_controller.dart';
@@ -22,12 +23,13 @@ import '../painting/text_layout.dart';
 import '../painting/text_span.dart';
 import '../painting/text_style.dart';
 import '../rendering/flex.dart';
+import '../rendering/stack.dart' show StackFit;
 import '../widgets/flexible.dart';
 import '../widgets/row_column.dart';
 import '../widgets/sized_box.dart';
+import '../widgets/stack.dart';
 import '../widgets/text.dart';
 import '../widgets/text_input.dart';
-import '../widgets/theme.dart';
 import 'inline_host.dart';
 import 'tui_binding.dart';
 
@@ -175,6 +177,12 @@ final class PromptOption<T> {
 /// stream is given — and read keys from standard input. The session never
 /// writes to standard output, never enters the alternate screen, and never
 /// enables mouse reporting, so the program's own output stays where it is.
+///
+/// A question is drawn in the terminal's own cyan, green, yellow, and red,
+/// which the terminal's theme shades for its background, light or dark,
+/// with secondary text dim rather than gray. Its state is also marked by a
+/// symbol — `◆` open, `▲` rejected, `◇` answered, `■` cancelled — so it
+/// reads without color too.
 ///
 /// A question needs a terminal on both ends. When standard input or the
 /// output is not a terminal, every question returns [PromptUnavailable] at
@@ -768,7 +776,37 @@ const _showCursor = '\x1b[?25h';
 const _pasteOn = '\x1b[?2004h';
 const _pasteOff = '\x1b[?2004l';
 
-const ThemeData _palette = ThemeData.dark;
+/// The colors a question is drawn in.
+///
+/// A question is drawn on the user's terminal, among the program's own
+/// output, on a background the program does not know. So its colors are
+/// the terminal's own cyan, green, yellow, and red, written by their SGR
+/// codes through [_terminalColors], and the terminal's theme picks shades
+/// that read on its background, light or dark. Each is painted here as the
+/// xterm value of that color, which only stands in for it. Secondary text
+/// is dim rather than gray for the same reason, and text with no color
+/// keeps the terminal's own.
+abstract final class _Tone {
+  /// The open question's symbol and highlighted choice: cyan.
+  static const Color active = Color(0, 205 / 255, 205 / 255);
+
+  /// A rejected answer's symbol and message: yellow.
+  static const Color attention = Color(205 / 255, 205 / 255, 0);
+}
+
+/// The SGR codes the stand-ins of [_Tone] are written as.
+const Map<SgrColor, int> _terminalColors = <SgrColor, int>{
+  (red: 0, green: 205, blue: 205): _cyan,
+  (red: 205, green: 205, blue: 0): _yellow,
+};
+
+const int _red = 31;
+const int _green = 32;
+const int _yellow = 33;
+const int _cyan = 36;
+
+/// Secondary text: hints, notes, and the choices not highlighted.
+const TextStyle _muted = TextStyle(fontWeight: FontWeight.dim);
 
 /// What a question shows and how it reacts to keys, apart from the keys every
 /// question shares.
@@ -970,7 +1008,11 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
     try {
       _lines = <String>[
         for (var y = 0; y < painted.height; y++)
-          encodeAnsiRow(readBufferRow(painted, y), colors: session._colors),
+          encodeAnsiRow(
+            readBufferRow(painted, y),
+            colors: session._colors,
+            terminalColors: _terminalColors,
+          ),
       ];
       final cursor = _binding!.buildOwner.cursorController;
       _caret = question.editsText && cursor.isVisible
@@ -1027,18 +1069,21 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
   @override
   String receiptFor(PromptResult<T> outcome) {
     final colors = session._colors;
-    String paint(String text, Color color, {int attributes = 0}) => colors
-        ? '${sgrSequence(attributes: attributes, foreground: _sgr(color))}'
-              '$text${sgrSequence(attributes: 0)}'
-        : text;
+    String paint(String text, {int? color, int attributes = 0}) {
+      final code = colors ? color : null;
+      if (code == null && attributes == 0) return text;
+      return '${sgrSequence(attributes: attributes, foregroundCode: code)}'
+          '$text${sgrSequence(attributes: 0)}';
+    }
+
     final message = _plainText(question.message);
     return switch (outcome) {
       PromptAnswered(:final value) =>
-        '${paint('◇', _palette.success)} $message '
-            '${paint(_plainText(question.describe(value)), _palette.textMuted)}',
+        '${paint('◇', color: _green)} $message '
+            '${paint(_plainText(question.describe(value)), attributes: Attr.dim)}',
       PromptCancelled(:final reason) =>
-        '${paint('■', _palette.danger)} $message '
-            '${paint(_cancelWord(reason), _palette.textMuted)}',
+        '${paint('■', color: _red)} $message '
+            '${paint(_cancelWord(reason), attributes: Attr.dim)}',
       PromptUnavailable() => '',
     };
   }
@@ -1049,12 +1094,6 @@ String _cancelWord(PromptCancelReason reason) => switch (reason) {
   PromptCancelReason.interrupt => 'interrupted',
   PromptCancelReason.endOfInput => 'no input',
 };
-
-SgrColor _sgr(Color color) => (
-  red: (color.r * 255).round(),
-  green: (color.g * 255).round(),
-  blue: (color.b * 255).round(),
-);
 
 /// [text] with every control character replaced by a space, so a message
 /// written outside the widget tree cannot move the cursor or restyle the
@@ -1167,16 +1206,10 @@ Widget _header(String message, {required bool rejected, String? note}) =>
         children: [
           TextSpan(
             text: rejected ? '▲ ' : '◆ ',
-            style: TextStyle(
-              color: rejected ? _palette.warning : _palette.accent,
-            ),
+            style: TextStyle(color: rejected ? _Tone.attention : _Tone.active),
           ),
           TextSpan(text: message),
-          if (note != null)
-            TextSpan(
-              text: '  $note',
-              style: TextStyle(color: _palette.textMuted),
-            ),
+          if (note != null) TextSpan(text: '  $note', style: _muted),
         ],
       ),
       maxLines: 1,
@@ -1231,10 +1264,9 @@ final class _ConfirmQuestion extends _InteractiveQuestion<bool> {
   Widget build(BuildContext context) {
     TextSpan choice(String label, {required bool chosen}) => TextSpan(
       text: '${chosen ? '●' : '○'} $label',
-      style: TextStyle(
-        color: chosen ? _palette.accent : _palette.textMuted,
-        fontWeight: chosen ? FontWeight.bold : FontWeight.normal,
-      ),
+      style: chosen
+          ? const TextStyle(color: _Tone.active, fontWeight: FontWeight.bold)
+          : _muted,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1245,10 +1277,7 @@ final class _ConfirmQuestion extends _InteractiveQuestion<bool> {
             children: [
               const TextSpan(text: '  '),
               choice('Yes', chosen: value),
-              TextSpan(
-                text: ' / ',
-                style: TextStyle(color: _palette.textMuted),
-              ),
+              const TextSpan(text: ' / ', style: _muted),
               choice('No', chosen: !value),
             ],
           ),
@@ -1370,22 +1399,16 @@ final class _SelectQuestion<T> extends _InteractiveQuestion<T> {
         children: [
           TextSpan(
             text: highlighted ? '  ● ' : '  ○ ',
-            style: TextStyle(
-              color: highlighted ? _palette.accent : _palette.textMuted,
-            ),
+            style: highlighted ? const TextStyle(color: _Tone.active) : _muted,
           ),
           TextSpan(
             text: option.label,
-            style: TextStyle(
-              color: highlighted ? _palette.text : _palette.textMuted,
-              fontWeight: highlighted ? FontWeight.bold : FontWeight.normal,
-            ),
+            style: highlighted
+                ? const TextStyle(fontWeight: FontWeight.bold)
+                : _muted,
           ),
           if (highlighted && hint != null)
-            TextSpan(
-              text: '  $hint',
-              style: TextStyle(color: _palette.textMuted),
-            ),
+            TextSpan(text: '  $hint', style: _muted),
         ],
       ),
       maxLines: 1,
@@ -1412,6 +1435,7 @@ final class _TextQuestion extends _InteractiveQuestion<String> {
   final bool sensitive;
   String? _error;
   String _lastText = '';
+  late bool _empty = controller.text.isEmpty;
 
   @override
   bool get editsText => true;
@@ -1426,8 +1450,10 @@ final class _TextQuestion extends _InteractiveQuestion<String> {
     final text = controller.text;
     if (text == _lastText) return;
     _lastText = text;
-    if (_error != null) {
+    final empty = text.isEmpty;
+    if (_error != null || empty != _empty) {
       _error = null;
+      _empty = empty;
       notifyListeners();
     }
   }
@@ -1483,14 +1509,28 @@ final class _TextQuestion extends _InteractiveQuestion<String> {
           children: [
             const SizedBox(width: 2, height: 1),
             Expanded(
-              child: TextInput(
-                controller: controller,
-                placeholder: placeholder,
-                backgroundColor: Color.transparent,
-                obscureText: sensitive,
-                obscuringCharacter: '•',
-                maxLength: 1 << 16,
-                autofocus: true,
+              // The placeholder shows through the empty field, dim, so it
+              // reads as a hint in any theme and without color.
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (placeholder case final hint? when _empty)
+                    Text(
+                      hint,
+                      style: _muted,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  TextInput(
+                    controller: controller,
+                    backgroundColor: Color.transparent,
+                    obscureText: sensitive,
+                    obscuringCharacter: '•',
+                    maxLength: 1 << 16,
+                    autofocus: true,
+                  ),
+                ],
               ),
             ),
           ],
@@ -1498,7 +1538,7 @@ final class _TextQuestion extends _InteractiveQuestion<String> {
         if (error != null)
           Text(
             '  $error',
-            style: TextStyle(color: _palette.warning),
+            style: const TextStyle(color: _Tone.attention),
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
