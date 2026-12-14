@@ -327,6 +327,7 @@ final class TuiApp implements Disposable {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    releaseHotReloadApp(this);
 
     final failures = FirstErrorRecorder();
     final subscriptions = _subscriptions.toList(growable: false);
