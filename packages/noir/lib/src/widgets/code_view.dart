@@ -91,6 +91,9 @@ class CodeView extends StatefulWidget {
   final bool wrap;
 
   /// Whether text can be selected and explicitly copied.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Whether source line numbers are shown.

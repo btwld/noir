@@ -65,6 +65,44 @@ void main() {
         },
       );
 
+      test('disabling selection ends the selection and its drag', () async {
+        final log = _SelectionLog();
+        final key = GlobalKey<_SwapState>();
+        final app = createTuiTestApp(
+          _Swap(
+            key: key,
+            before: viewport.build('abc', log),
+            after: viewport.build('abc', log, selectable: false),
+          ),
+          width: 20,
+          height: 8,
+        );
+        addTearDown(app.dispose);
+        await _settle(app);
+
+        _mouse(app, MouseEventType.down, 0);
+        _mouse(app, MouseEventType.move, 2);
+        expect(log.selections.last, isNotNull);
+        expect(_highlightedCells(app.captureFrame()), isNotEmpty);
+        log.selections.clear();
+
+        key.currentState!.swap();
+        app.pumpFrame();
+        app.pumpFrame();
+        expect(log.selections, [isNull]);
+        expect(_highlightedCells(app.captureFrame()), isEmpty);
+
+        // The held button no longer selects, and the keys have nothing to
+        // select or copy.
+        _mouse(app, MouseEventType.move, 3);
+        _mouse(app, MouseEventType.up, 3);
+        _ctrl(app, 'a');
+        _ctrl(app, 'c');
+        expect(log.selections, [isNull]);
+        expect(log.copies, isEmpty);
+        expect(_highlightedCells(app.captureFrame()), isEmpty);
+      });
+
       if (viewport.keepsOnAppend) {
         test('appended text keeps the selection and its drag', () async {
           final log = _SelectionLog();
@@ -343,7 +381,13 @@ final class _Viewport {
   const _Viewport(this.name, this.build, {this.keepsOnAppend = true});
 
   final String name;
-  final Widget Function(String text, _SelectionLog log, {bool restyled}) build;
+  final Widget Function(
+    String text,
+    _SelectionLog log, {
+    bool restyled,
+    bool selectable,
+  })
+  build;
 
   /// Whether text appended after the selection leaves it in place. Markdown
   /// does not: appended source can restyle the blocks before it, as an
@@ -354,16 +398,21 @@ final class _Viewport {
 final _viewports = <_Viewport>[
   _Viewport(
     'CodeView',
-    (text, log, {restyled = false}) =>
-        _codeView(text, log, color: restyled ? Color.yellow : Color.white),
+    (text, log, {restyled = false, selectable = true}) => _codeView(
+      text,
+      log,
+      color: restyled ? Color.yellow : Color.white,
+      selectable: selectable,
+    ),
   ),
   _Viewport(
     'DiffView',
-    (text, log, {restyled = false}) => DiffView(
+    (text, log, {restyled = false, selectable = true}) => DiffView(
       document: const UnifiedDiffParser().parse(
         '--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-x\n+$text\n',
       ),
       wrap: !restyled,
+      selectable: selectable,
       autofocus: true,
       selectionBackgroundColor: _selected,
       onSelectionChanged: log.selections.add,
@@ -373,13 +422,14 @@ final _viewports = <_Viewport>[
   _Viewport(
     'MarkdownView',
     keepsOnAppend: false,
-    (text, log, {restyled = false}) => MarkdownView(
+    (text, log, {restyled = false, selectable = true}) => MarkdownView(
       markdown: text,
       theme: restyled
           ? MarkdownThemeData.fromTheme(
               ThemeData.dark.copyWith(text: Color.yellow),
             )
           : MarkdownThemeData.fromTheme(ThemeData.dark),
+      selectable: selectable,
       autofocus: true,
       selectionBackgroundColor: _selected,
       onSelectionChanged: log.selections.add,
@@ -388,7 +438,7 @@ final _viewports = <_Viewport>[
   ),
   _Viewport(
     'TextTable',
-    (text, log, {restyled = false}) => TextTable(
+    (text, log, {restyled = false, selectable = true}) => TextTable(
       content: [
         [
           TextSpan(
@@ -399,6 +449,7 @@ final _viewports = <_Viewport>[
       ],
       showBorders: false,
       outerBorder: false,
+      selectable: selectable,
       autofocus: true,
       selectionBackgroundColor: _selected,
       onSelectionChanged: log.selections.add,
@@ -407,16 +458,21 @@ final _viewports = <_Viewport>[
   ),
 ];
 
-Widget _codeView(String code, _SelectionLog log, {Color color = Color.white}) =>
-    CodeView(
-      code: code,
-      showLineNumbers: false,
-      style: TextStyle(color: color),
-      autofocus: true,
-      selectionBackgroundColor: _selected,
-      onSelectionChanged: log.selections.add,
-      onCopy: log.copy,
-    );
+Widget _codeView(
+  String code,
+  _SelectionLog log, {
+  Color color = Color.white,
+  bool selectable = true,
+}) => CodeView(
+  code: code,
+  showLineNumbers: false,
+  selectable: selectable,
+  style: TextStyle(color: color),
+  autofocus: true,
+  selectionBackgroundColor: _selected,
+  onSelectionChanged: log.selections.add,
+  onCopy: log.copy,
+);
 
 final class _SelectionLog {
   final List<SelectedText?> selections = <SelectedText?>[];

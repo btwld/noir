@@ -439,6 +439,9 @@ class DiffView extends StatefulWidget {
   final bool wrap;
 
   /// Whether document text is selectable.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Whether source coordinates are shown in row prefixes.
@@ -619,20 +622,25 @@ final class _DiffViewState extends State<DiffView>
         widget.mode != oldWidget.mode ||
         widget.showLineNumbers != oldWidget.showLineNumbers ||
         widget.splitColumnWidth != oldWidget.splitColumnWidth;
+    var survives = widget.selectable;
     if (presentationChanged) {
       final previousText = _presentation.text;
       _presentation = _buildPresentation(widget);
-      if (!selectionSurvivesReplacement(previousText, _presentation.text)) {
-        _dragging = false;
-        if (_selection != null) {
-          _selection = null;
-          widget.onSelectionChanged?.call(null);
-        }
-      }
+      survives &= selectionSurvivesReplacement(
+        previousText,
+        _presentation.text,
+      );
       _refreshHighlights();
     } else if (!identical(widget.highlighter, oldWidget.highlighter) ||
         widget.language != oldWidget.language) {
       _refreshHighlights();
+    }
+    if (!survives) {
+      _dragging = false;
+      if (_selection != null) {
+        _selection = null;
+        widget.onSelectionChanged?.call(null);
+      }
     }
     if (presentationChanged ||
         widget.wrap != oldWidget.wrap ||

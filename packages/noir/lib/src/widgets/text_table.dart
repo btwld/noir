@@ -118,6 +118,9 @@ class TextTable extends StatefulWidget {
   final Color borderColor;
 
   /// Whether pointer and keyboard selection are enabled.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Optional controlled highlight over row-major text.
@@ -173,7 +176,7 @@ final class _TextTableState extends State<TextTable>
     final plainText = serializeTextTableContent(widget.content);
     final survives = selectionSurvivesReplacement(_plainText, plainText);
     _plainText = plainText;
-    if (survives) return;
+    if (survives && widget.selectable) return;
     _dragging = false;
     if (_selection != null) {
       _selection = null;

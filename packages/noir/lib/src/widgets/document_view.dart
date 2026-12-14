@@ -400,6 +400,9 @@ final class DocumentView extends StatefulWidget {
   final bool wrap;
 
   /// Whether pointer and keyboard selection are enabled.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Whether a source-line gutter is painted.
@@ -558,7 +561,8 @@ final class _DocumentViewState extends State<DocumentView>
   void didUpdateWidget(DocumentView oldWidget) {
     super.didUpdateWidget(oldWidget);
     syncFocusNode(oldWidget.focusNode);
-    if (!selectionSurvivesReplacement(oldWidget.plainText, widget.plainText)) {
+    if (!widget.selectable ||
+        !selectionSurvivesReplacement(oldWidget.plainText, widget.plainText)) {
       _dragging = false;
       _setSelection(null);
     }
