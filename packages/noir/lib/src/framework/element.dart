@@ -1023,7 +1023,7 @@ class MultiChildRenderObjectElement extends RenderObjectElement {
 
   @override
   void mount(Element? parent, BuildOwner owner) {
-    _validateUniqueChildKeys(widget);
+    _validateUniqueChildKeys(widget, parent);
     super.mount(parent, owner);
     _reconcileChildren(_buildChildren);
   }
@@ -1031,7 +1031,7 @@ class MultiChildRenderObjectElement extends RenderObjectElement {
   @override
   void update(Widget newWidget) {
     final nextWidget = newWidget as MultiChildRenderObjectWidget;
-    _validateUniqueChildKeys(nextWidget);
+    _validateUniqueChildKeys(nextWidget, parent);
     _validateGlobalKeyPlacements(nextWidget);
     super.update(newWidget);
     _reconcileChildren(_updateChildren);
@@ -1159,17 +1159,50 @@ class MultiChildRenderObjectElement extends RenderObjectElement {
     _syncRenderChildren();
   }
 
-  void _validateUniqueChildKeys(MultiChildRenderObjectWidget candidate) {
-    final keys = <Key>{};
-    for (final child in candidate.children) {
-      final key = child.key;
-      if (key != null && !keys.add(key)) {
-        throw StateError(
-          'Duplicate key $key found in ${candidate.runtimeType}. '
-          'Sibling keys must be unique.',
-        );
+  /// Rejects [candidate] before anything is mounted or updated when two of
+  /// its children share a key.
+  ///
+  /// Keys usually come from application data, such as message or row IDs, so
+  /// the error names the parent widget, the widget that built it, and both
+  /// child positions: enough to find the colliding IDs without a debugger.
+  /// The tree is untouched, so a later build with unique keys succeeds.
+  void _validateUniqueChildKeys(
+    MultiChildRenderObjectWidget candidate,
+    Element? parent,
+  ) {
+    final firstIndex = <Key, int>{};
+    final children = candidate.children;
+    for (var index = 0; index < children.length; index++) {
+      final key = children[index].key;
+      if (key == null) continue;
+      final first = firstIndex[key];
+      if (first == null) {
+        firstIndex[key] = index;
+        continue;
+      }
+      final parentKey = candidate.key;
+      final parentName = parentKey == null
+          ? '${candidate.runtimeType}'
+          : '${candidate.runtimeType}(key: $parentKey)';
+      final builder = _nearestBuilder(parent);
+      throw StateError(
+        'Duplicate key $key at children[$first] and children[$index] of '
+        '$parentName${builder == null ? '' : ', built by $builder'}. '
+        'Sibling keys must be unique: derive each key from an ID that is '
+        'unique among the children. The tree was left unchanged.',
+      );
+    }
+  }
+
+  /// The type of the nearest ancestor widget that builds its children, which
+  /// is where the conflicting list was written.
+  static String? _nearestBuilder(Element? start) {
+    for (var element = start; element != null; element = element.parent) {
+      if (element is StatelessElement || element is StatefulElement) {
+        return '${element.widget.runtimeType}';
       }
     }
+    return null;
   }
 
   void _validateGlobalKeyPlacements(MultiChildRenderObjectWidget candidate) {
