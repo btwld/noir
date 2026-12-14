@@ -10,6 +10,7 @@ import 'package:meta/meta.dart';
 import '../core/ansi_row.dart';
 import '../core/buffer.dart';
 import '../core/color.dart';
+import '../core/grapheme_metrics.dart';
 import '../core/input.dart';
 import '../core/renderer.dart';
 import '../core/stdin_input_driver.dart';
@@ -25,6 +26,7 @@ import '../painting/text_style.dart';
 import '../rendering/flex.dart';
 import '../rendering/stack.dart' show StackFit;
 import '../widgets/flexible.dart';
+import '../widgets/layout_builder.dart';
 import '../widgets/row_column.dart';
 import '../widgets/sized_box.dart';
 import '../widgets/stack.dart';
@@ -1282,31 +1284,67 @@ final class _ConfirmQuestion extends _InteractiveQuestion<bool> {
   String describe(bool value) => value ? 'Yes' : 'No';
 
   @override
-  Widget build(BuildContext context) {
-    TextSpan choice(String label, {required bool chosen}) => TextSpan(
-      text: '${chosen ? '●' : '○'} $label',
-      style: chosen
-          ? const TextStyle(color: _Tone.active, fontWeight: FontWeight.bold)
-          : _muted,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _header(message, rejected: false),
-        Text.rich(
-          TextSpan(
-            children: [
-              const TextSpan(text: '  '),
-              choice('Yes', chosen: value),
-              const TextSpan(text: ' / ', style: _muted),
-              choice('No', chosen: !value),
-            ],
-          ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _header(message, rejected: false),
+      LayoutBuilder(
+        builder: (context, constraints) => Text.rich(
+          TextSpan(children: _choices(value, constraints.maxWidth)),
           maxLines: 1,
           softWrap: false,
         ),
-      ],
+      ),
+    ],
+  );
+
+  /// The choice row, as wide as [width] allows.
+  ///
+  /// The current choice, the answer Enter gives, is always shown, so a
+  /// narrow terminal never hides it behind the other: the row first drops
+  /// its indent, then its spacing, then the other choice, and at the
+  /// narrowest shows the current choice's initial.
+  static List<TextSpan> _choices(bool value, int? width) {
+    const chosenStyle = TextStyle(
+      color: _Tone.active,
+      fontWeight: FontWeight.bold,
     );
+    TextSpan choice(String label, {required bool chosen, String gap = ' '}) =>
+        TextSpan(
+          text: '${chosen ? '●' : '○'}$gap$label',
+          style: chosen ? chosenStyle : _muted,
+        );
+    final current = value ? 'Yes' : 'No';
+    final forms = <List<TextSpan>>[
+      [
+        const TextSpan(text: '  '),
+        choice('Yes', chosen: value),
+        const TextSpan(text: ' / ', style: _muted),
+        choice('No', chosen: !value),
+      ],
+      [
+        choice('Yes', chosen: value),
+        const TextSpan(text: ' / ', style: _muted),
+        choice('No', chosen: !value),
+      ],
+      [
+        choice('Yes', chosen: value, gap: ''),
+        const TextSpan(text: ' '),
+        choice('No', chosen: !value, gap: ''),
+      ],
+      [choice(current, chosen: true)],
+      [choice(current[0], chosen: true, gap: '')],
+      [TextSpan(text: current[0], style: chosenStyle)],
+    ];
+    if (width == null) return forms.first;
+    for (final form in forms) {
+      final cells = form.fold<int>(
+        0,
+        (sum, span) => sum + terminalStringWidth(span.text ?? ''),
+      );
+      if (cells <= width) return form;
+    }
+    return forms.last;
   }
 }
 

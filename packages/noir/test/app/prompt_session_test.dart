@@ -34,6 +34,55 @@ void main() {
       await session.close();
     });
 
+    // The choice Enter gives is always on screen, whatever the width:
+    // narrower rows drop the indent, then the spacing, then the other
+    // choice, and at the narrowest show the current choice's initial.
+    for (final columns in const [2, 3, 4, 5, 6, 8, 9, 10, 12, 13, 15, 20, 40]) {
+      for (final initial in const [true, false]) {
+        test('at $columns columns the visible choice is the one Enter gives, '
+            'starting at ${initial ? 'Yes' : 'No'}', () async {
+          final t = _Terminal(columns: columns);
+          final session = t.open();
+          final answer = session.confirm('Continue?', initialValue: initial);
+          await t.settle();
+          _expectVisibleChoice(t, initial);
+          t.type('\x1b[C'); // Right moves to No.
+          await t.settle();
+          _expectVisibleChoice(t, false);
+          t.type('\x1b[D'); // Left moves to Yes.
+          await t.settle();
+          _expectVisibleChoice(t, true);
+          t.type('\t');
+          await t.settle();
+          _expectVisibleChoice(t, false);
+          t.type('\r');
+          expect(await answer, const PromptAnswered(false));
+          await session.close();
+        });
+      }
+    }
+
+    test('a resize keeps the current choice visible', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final answer = session.confirm('Continue?', initialValue: false);
+      await t.settle();
+      _expectVisibleChoice(t, false);
+      t
+        ..columns = 7
+        ..resize();
+      await t.settle();
+      _expectVisibleChoice(t, false);
+      t
+        ..columns = 40
+        ..resize();
+      await t.settle();
+      _expectVisibleChoice(t, false);
+      t.type('\r');
+      expect(await answer, const PromptAnswered(false));
+      await session.close();
+    });
+
     test('Enter gives the highlighted answer and arrows move it', () async {
       final t = _Terminal();
       final session = t.open();
@@ -1143,6 +1192,26 @@ final class _Sink implements StringSink {
 
   @override
   void writeln([Object? object = '']) => write('$object\n');
+}
+
+/// Expects the confirm question's choice row to show [value], the answer
+/// Enter gives, marked as the current choice, in full where it fits.
+void _expectVisibleChoice(_Terminal t, bool value) {
+  final label = value ? 'Yes' : 'No';
+  final row = t.screen.lines.length > 1 ? t.screen.lines[1] : '';
+  final width = t.columns - 1;
+  final marked = RegExp(r'●\s?(\w+)').firstMatch(row)?.group(1);
+  final shown = marked ?? row.trim();
+  expect(shown, isNotEmpty, reason: 'row "$row" at $width cells');
+  expect(label, startsWith(shown), reason: 'row "$row" at $width cells');
+  if (width >= '● $label'.length) {
+    expect(shown, label, reason: 'row "$row" at $width cells');
+  }
+  expect(
+    row,
+    isNot(contains(value ? '● No' : '● Yes')),
+    reason: 'the other choice is never marked',
+  );
 }
 
 /// Standard input as a single-subscription stream, as Dart's is.
