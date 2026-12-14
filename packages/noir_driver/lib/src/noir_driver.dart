@@ -31,6 +31,7 @@ import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
 
 import 'ansi_keys.dart';
+import 'app_output.dart';
 import 'driver_json.dart';
 import 'driver_polling.dart';
 import 'driver_shutdown.dart';
@@ -198,7 +199,13 @@ class NoirDriver {
   /// [width] and [height] set the emulated terminal size. The child's stdout
   /// and stderr are captured rather than inherited so the driving terminal
   /// stays clean for rendered frames; each line goes to [onAppOutput], which
-  /// defaults to a prefixed line on this process's stderr. The child's stdin
+  /// defaults to a prefixed line on this process's stderr. Bytes that are not
+  /// valid UTF-8 arrive as U+FFFD. Both streams are drained until the app
+  /// closes them, so the app never blocks writing its output. If
+  /// [onAppOutput] throws, the driver stops calling it and reports that first
+  /// error, once, to the zone that called [launch], as an uncaught error; a
+  /// failure reading the output is reported the same way. Neither affects
+  /// what [launch], [quit], or [kill] return or throw. The child's stdin
   /// is a pipe this driver holds open and never writes to: when this process
   /// ends without shutting the app down, the pipe closes and the app shuts
   /// itself down rather than run on with nobody to quit it.
@@ -270,16 +277,13 @@ class NoirDriver {
         operation: 'Starting the driven process',
       );
       final owned = shutdown = _ownProcess(launched, workspace, () => service);
-      final report = onAppOutput ?? _reportAppOutput;
-      for (final stream in <Stream<List<int>>>[
-        launched.stdout,
-        launched.stderr,
-      ]) {
-        stream
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(report);
-      }
+      unawaited(
+        drainAppOutput(
+          <Stream<List<int>>>[launched.stdout, launched.stderr],
+          onAppOutput ?? _reportAppOutput,
+          onFailure: Zone.current.handleUncaughtError,
+        ),
+      );
 
       final connection = service = await _connect(
         serviceInfo,

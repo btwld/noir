@@ -12,6 +12,16 @@ void main(List<String> arguments) {
   if (arguments.contains('--print-parent')) {
     stdout.writeln('parent: ${Platform.environment['NOIR_DRIVE_PARENT']}');
   }
+  if (arguments.contains('--malformed-output')) {
+    // `out` and `err`, each followed by a byte that is never valid UTF-8,
+    // then enough output on both streams to fill a pipe nobody drains.
+    stdout.add([0x6f, 0x75, 0x74, 0xff, 0x0a]);
+    stderr.add([0x65, 0x72, 0x72, 0xfe, 0x0a]);
+    final filler = '${'x' * 1023}\n' * 256;
+    stdout.write(filler);
+    stderr.write(filler);
+    stdout.writeln('output done');
+  }
   final keepAlive = Timer.periodic(const Duration(seconds: 1), (_) {});
   var infoRequests = 0;
   registerExtension('ext.noir.driver.info', (_, _) async {
