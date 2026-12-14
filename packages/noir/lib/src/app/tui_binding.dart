@@ -284,10 +284,15 @@ final class TuiBinding {
   /// The tree cannot be resized or torn down under that walk, so this binding
   /// and its hosts refuse the calls that would do either while this is true.
   /// It is false in the rest of a frame: while tickers run, and at its two
-  /// ends. [BuildOwner.isBuilding] is not the same question: it does not
-  /// cover the layout or the paint of a render object.
+  /// ends. It is true as well while a host walks the tree itself through
+  /// [buildOwner], outside a frame: in [BuildOwner.buildScope], or in a
+  /// layout or paint flush of its pipeline owner.
   @internal
-  bool get isWalkingTree => _walkingTree || _mounting;
+  bool get isWalkingTree =>
+      _walkingTree ||
+      _mounting ||
+      _owner.isBuilding ||
+      _owner.pipelineOwner.isFlushing;
 
   /// Mount [app] as this binding's root widget and schedule the first frame.
   void runApp(Widget app) {

@@ -68,6 +68,97 @@ void main() {
     }
   }
 
+  // A host can also walk the tree itself, through the public owners and
+  // outside a binding frame; the same calls are refused there.
+  final directWalks =
+      <String, (String, void Function(_Fixture, void Function()))>{
+        'BuildOwner.buildScope': (
+          'build',
+          (fixture, _) {
+            fixture.rebuild.value++;
+            fixture.binding.buildOwner.buildScope();
+          },
+        ),
+        'PipelineOwner.flushLayout': (
+          'layout',
+          (fixture, _) {
+            fixture.probe.markNeedsLayout();
+            fixture.binding.buildOwner.pipelineOwner.flushLayout(
+              fixture.rootRenderObject,
+              const BoxConstraints.tight(width: 20, height: 3),
+            );
+          },
+        ),
+        'PipelineOwner.flushPaint': (
+          'none',
+          (fixture, act) {
+            fixture.probe.markNeedsPaint();
+            fixture.binding.buildOwner.pipelineOwner.flushPaint(
+              fixture.rootRenderObject,
+              (_) => act(),
+            );
+          },
+        ),
+      };
+  for (final walk in directWalks.entries) {
+    for (final action in actions.entries) {
+      test('${action.key} during a direct ${walk.key} is refused before '
+          'mutation', () {
+        final fixture = _Fixture();
+        final outcomes = <Object?>[];
+        var armed = false;
+        late BuildContext hookContext;
+        void act() {
+          if (!armed) return;
+          armed = false;
+          try {
+            action.value(fixture, hookContext);
+            outcomes.add('completed');
+            // ignore: avoid_catching_errors
+          } on StateError catch (error) {
+            outcomes.add(error);
+          }
+        }
+
+        final (phase, run) = walk.value;
+        fixture.mount(
+          _Hook(
+            phase: phase,
+            rebuild: fixture.rebuild,
+            onPhase: (context) {
+              hookContext = context;
+              act();
+            },
+            onContext: (context) => hookContext = context,
+          ),
+        );
+        fixture.binding.debugFlushFrame();
+        armed = true;
+        run(fixture, act);
+
+        expect(outcomes, hasLength(1));
+        expect(
+          outcomes.single,
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('built, laid out, or painted'),
+          ),
+        );
+        expect(fixture.exits, isEmpty);
+        expect(fixture.unmounts, 0, reason: 'the tree was not torn down');
+        expect(fixture.renderer.nextBuffer.width, 20);
+        fixture.rebuild.value++;
+        fixture.binding.debugFlushFrame(const Duration(milliseconds: 16));
+        expect(fixture.renderer.nextBuffer.width, 20);
+        expect(fixture.renderer.nextBuffer.height, 3);
+        fixture.app!.requestExit(5);
+        expect(fixture.exits, <int>[5]);
+        expect(fixture.unmounts, 1);
+      });
+    }
+  }
+
   test('a ticker callback may still end the app inside its frame', () {
     final fixture = _Fixture();
     fixture.mount(
@@ -106,6 +197,17 @@ final class _Fixture {
   int unmounts = 0;
   TuiApp? app;
 
+  /// The probe the hook paints with, and the root of its render tree.
+  _RenderProbe get probe => _RenderProbe.last!;
+
+  RenderObject get rootRenderObject {
+    RenderObject node = probe;
+    while (node.parent != null) {
+      node = node.parent!;
+    }
+    return node;
+  }
+
   void mount(_Hook hook) {
     app = mountTuiAppForTesting(
       binding,
@@ -143,11 +245,13 @@ class _Hook extends StatefulWidget {
     required this.phase,
     required this.onPhase,
     required this.rebuild,
+    this.onContext,
   });
 
   final String phase;
   final void Function(BuildContext context) onPhase;
   final Listenable rebuild;
+  final void Function(BuildContext context)? onContext;
 
   @override
   State<_Hook> createState() => _HookState();
@@ -178,6 +282,7 @@ class _HookState extends State<_Hook> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    widget.onContext?.call(context);
     // The first build is part of the mount; the frame's build comes after.
     if (widget.phase == 'build' && _mounted) widget.onPhase(context);
     _mounted = true;
@@ -200,7 +305,12 @@ class _Probe extends RenderObjectWidget {
 }
 
 class _RenderProbe extends RenderBox {
-  _RenderProbe(this.phase, this.onPhase);
+  _RenderProbe(this.phase, this.onPhase) {
+    last = this;
+  }
+
+  /// The probe made last, for a test to walk its tree directly.
+  static _RenderProbe? last;
 
   final String phase;
   final void Function() onPhase;

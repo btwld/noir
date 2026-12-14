@@ -142,12 +142,18 @@ final class PipelineOwner {
   /// that pass raised and did not answer, and the flush owes another pass.
   final Set<RenderObject> _relayoutRequests = Set<RenderObject>.identity();
   bool _flushingLayout = false;
+  bool _flushingPaint = false;
   final Set<RenderObject> _nodesNeedingPaint = Set<RenderObject>.identity();
   Constraints? _lastRootConstraints;
   bool _disposed = false;
 
   /// Whether any attached render object is waiting for layout.
   bool get debugNeedsLayout => _nodesNeedingLayout.isNotEmpty;
+
+  /// Whether [flushLayout] or [flushPaint] is running, so the render tree
+  /// is being walked and must not be torn down or resized.
+  @internal
+  bool get isFlushing => _flushingLayout || _flushingPaint;
 
   /// Whether any attached render object is waiting for paint.
   bool get debugNeedsPaint => _nodesNeedingPaint.isNotEmpty;
@@ -265,6 +271,8 @@ final class PipelineOwner {
 
     root._clearPaintDirtySubtree();
     _nodesNeedingPaint.clear();
+    final wasFlushingPaint = _flushingPaint;
+    _flushingPaint = true;
     try {
       paintRoot(root);
     } on Object {
@@ -273,6 +281,8 @@ final class PipelineOwner {
         _nodesNeedingPaint.add(root);
       }
       rethrow;
+    } finally {
+      _flushingPaint = wasFlushingPaint;
     }
     return true;
   }

@@ -310,16 +310,8 @@ final class TuiApp implements Disposable {
     }
   }
 
-  void _checkNotWalkingTree(String method) {
-    _binding.checkNotWalkingTree(method);
-    if (_binding.buildOwner.isBuilding) {
-      // A build pass outside a binding frame, such as a test's own.
-      throw StateError(
-        '$method cannot be called while the tree is being built. Call it '
-        'from an event handler instead.',
-      );
-    }
-  }
+  void _checkNotWalkingTree(String method) =>
+      _binding.checkNotWalkingTree(method);
 
   /// Disposes every owned input registration and the mounted app.
   ///
