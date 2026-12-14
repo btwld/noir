@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
 
-// A responsive VM-service peer with deliberately pending RPCs. Shutdown tests
-// can also leave it alive after acknowledging quit, reject the request, or let
-// it end by itself soon after it is ready. Every quit request is reported on
-// stdout so a test can count them, and so is the parent-loss channel on
-// request.
+// A responsive VM-service peer with deliberately pending or malformed RPCs.
+// Shutdown tests can also leave it alive after acknowledging quit, reject the
+// request, or let it end by itself soon after it is ready. Every quit request
+// is reported on stdout so a test can count them, and so is the parent-loss
+// channel on request.
 void main(List<String> arguments) {
   if (arguments.contains('--print-parent')) {
     stdout.writeln('parent: ${Platform.environment['NOIR_DRIVE_PARENT']}');
@@ -23,16 +23,30 @@ void main(List<String> arguments) {
       keepAlive.cancel();
       Timer(const Duration(milliseconds: 200), () => exit(7));
     }
+    final frames = arguments.contains('--malformed-info') ? '1' : 1;
     return ServiceExtensionResponse.result(
-      jsonEncode({'type': 'Success', 'width': 80, 'height': 24, 'frames': 1}),
+      jsonEncode({
+        'type': 'Success',
+        'width': 80,
+        'height': 24,
+        'frames': frames,
+      }),
     );
   });
-  for (final method in ['waitStable', 'sendBytes']) {
-    registerExtension(
-      'ext.noir.driver.$method',
-      (_, _) => Completer<ServiceExtensionResponse>().future,
-    );
-  }
+  registerExtension('ext.noir.driver.waitStable', (_, _) {
+    if (arguments.contains('--malformed-stable')) {
+      return Future.value(
+        ServiceExtensionResponse.result(
+          jsonEncode({'type': 'Success', 'stable': 'yes', 'frames': 1}),
+        ),
+      );
+    }
+    return Completer<ServiceExtensionResponse>().future;
+  });
+  registerExtension(
+    'ext.noir.driver.sendBytes',
+    (_, _) => Completer<ServiceExtensionResponse>().future,
+  );
   registerExtension('ext.noir.driver.quit', (_, _) async {
     stdout.writeln('quit requested');
     if (arguments.contains('--fail-quit')) {

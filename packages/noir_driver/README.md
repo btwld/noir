@@ -115,8 +115,11 @@ sends. When one runs out the driver stops polling and ignores a late reply; it
 does not cancel the request it gave up on. A timeout stays distinguishable: a
 settle returns `false`, the waits throw `StateError` naming the last frame or
 tree they saw (or that none arrived), and a service error propagates as
-itself. The first probe always goes out, so a zero timeout accepts only a
-response that is already available.
+itself. A response without the shape its method promises throws
+`FormatException` naming the method, and an error thrown by a callback passed
+to a wait ends that wait as itself. Budgets run on a monotonic clock. The first
+probe always goes out, so a zero timeout accepts only a response that is
+already available.
 
 Launching, the input request itself, and shutdown have budgets of their own,
 and each throws `TimeoutException` when it runs out. The `timeout` of `launch`

@@ -28,6 +28,26 @@ void main() {
     );
   });
 
+  test('drive-mode waits measure time on a monotonic clock', () {
+    // A wall clock can jump while a wait runs, ending it early or stretching
+    // it far past its timeout. Deadlines use a Stopwatch instead.
+    final sources = <String>[
+      'lib/src/app/driver.dart',
+      '../noir_driver/bin/drive.dart',
+      for (final file in Directory(
+        '../noir_driver/lib',
+      ).listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart')) file.path,
+    ];
+    for (final path in sources) {
+      expect(
+        File(path).readAsStringSync(),
+        isNot(contains('DateTime.now')),
+        reason: path,
+      );
+    }
+  });
+
   test('driver text extraction stays private and widget APIs stay clean', () {
     final driver = File('lib/src/app/driver.dart').readAsStringSync();
     final widget = File('lib/src/framework/widget.dart').readAsStringSync();

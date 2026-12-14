@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
+import 'driver_json.dart';
 import 'driver_polling.dart';
 
 /// One zero-based terminal cell.
@@ -14,8 +15,10 @@ final class DriverPoint {
   const DriverPoint(this.x, this.y);
 
   /// Parses a serialized driver point.
+  ///
+  /// Throws [FormatException] when [json] is not one.
   factory DriverPoint.fromJson(Map<String, Object?> json) =>
-      DriverPoint(json['x']! as int, json['y']! as int);
+      DriverPoint(readJson<int>(json, 'x'), readJson<int>(json, 'y'));
 
   /// Zero-based column.
   final int x;
@@ -175,20 +178,21 @@ final class DriverNode {
   }) {
     final pointJson = json['hitPoint'];
     final node = DriverNode._(
-      type: json['type']! as String,
-      key: json['key'] as String?,
-      text: json['text'] as String?,
-      focused: json['focused']! as bool,
-      hasFocusedDescendant: json['hasFocusedDescendant']! as bool,
+      type: readJson<String>(json, 'type'),
+      key: readJson<String?>(json, 'key'),
+      text: readJson<String?>(json, 'text'),
+      focused: readJson<bool>(json, 'focused'),
+      hasFocusedDescendant: readJson<bool>(json, 'hasFocusedDescendant'),
       hitPoint: pointJson == null
           ? null
-          : DriverPoint.fromJson(Map<String, Object?>.from(pointJson as Map)),
+          : DriverPoint.fromJson(jsonObject(pointJson, '"hitPoint"', json)),
       parent: parent,
     );
+    final children = readJsonList<Object?>(json, 'children');
     node.children = List<DriverNode>.unmodifiable(<DriverNode>[
-      for (final child in json['children']! as List<Object?>)
+      for (final (index, child) in children.indexed)
         DriverNode._fromJson(
-          Map<String, Object?>.from(child! as Map),
+          jsonObject(child, '"children"[$index]', json),
           parent: node,
         ),
     ]);
@@ -252,13 +256,15 @@ final class DriverTree {
   const DriverTree(this.root);
 
   /// Parses an `ext.noir.driver.tree` response.
+  ///
+  /// Throws [FormatException] when [json] is not one.
   factory DriverTree.fromJson(Map<String, Object?> json) {
     final rootJson = json['root'];
     return DriverTree(
       rootJson == null
           ? null
           : DriverNode._fromJson(
-              Map<String, Object?>.from(rootJson as Map),
+              jsonObject(rootJson, '"root"', json),
               parent: null,
             ),
     );

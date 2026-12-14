@@ -31,6 +31,7 @@ import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
 
 import 'ansi_keys.dart';
+import 'driver_json.dart';
 import 'driver_polling.dart';
 import 'driver_shutdown.dart';
 import 'driver_tree.dart';
@@ -325,22 +326,29 @@ class NoirDriver {
   final Duration _requestTimeout;
 
   /// The emulated terminal size and the frames the app has painted.
-  Future<({int width, int height, int frames})> info() async {
-    final json = await _call('info');
-    return (
-      width: json['width']! as int,
-      height: json['height']! as int,
-      frames: json['frames']! as int,
-    );
-  }
+  ///
+  /// Every request in this class throws [FormatException] naming the
+  /// `ext.noir.driver.*` method when its response does not have the shape
+  /// that method promises.
+  Future<({int width, int height, int frames})> info() async => _parse(
+    'info',
+    await _call('info'),
+    (json) => (
+      width: readJson<int>(json, 'width'),
+      height: readJson<int>(json, 'height'),
+      frames: readJson<int>(json, 'frames'),
+    ),
+  );
 
   /// Captures the last rendered frame as text rows plus the cursor.
   Future<DriverFrame> capture() async =>
-      DriverFrame.fromJson(await _call('capture'));
+      _parse('capture', await _call('capture'), DriverFrame.fromJson);
 
   /// Captures the last rendered frame with per-cell colors and attributes.
-  Future<DriverFrame> captureCells() async => DriverFrame.fromJson(
+  Future<DriverFrame> captureCells() async => _parse(
+    'capture',
     await _call('capture', args: <String, Object?>{'format': 'cells'}),
+    DriverFrame.fromJson,
   );
 
   /// Fetches a structured element snapshot, unbounded when depth is omitted.
@@ -351,7 +359,7 @@ class NoirDriver {
           ? null
           : <String, Object?>{'maxDepth': '$maxDepth'},
     );
-    return DriverTree.fromJson(json);
+    return _parse('tree', json, DriverTree.fromJson);
   }
 
   /// Fetches a fresh tree and returns every exact [locator] match.
@@ -379,19 +387,25 @@ class NoirDriver {
   /// This is an explicit idle query. Input and resize settle on a later
   /// frame count instead, because a continuously animating app never goes
   /// quiet. Returns false when [timeout] expires first; capture still works.
+  /// [timeout] is measured on a monotonic clock and bounds a reply the app
+  /// never sends; a negative one is treated as zero.
   Future<bool> waitStable({
     Duration timeout = const Duration(seconds: 2),
   }) async {
+    final deadline = PollDeadline(timeout);
+    final Map<String, dynamic> json;
     try {
-      final json = await _call(
+      json = await _call(
         'waitStable',
-        args: <String, Object?>{'timeoutMs': '${timeout.inMilliseconds}'},
-        timeout: timeout,
+        args: <String, Object?>{
+          'timeoutMs': '${deadline.remaining.inMilliseconds}',
+        },
+        timeout: deadline.remaining,
       );
-      return json['stable'] == true;
     } on TimeoutException {
       return false;
     }
+    return _parse('waitStable', json, (json) => readJson<bool>(json, 'stable'));
   }
 
   /// Polls painted capture rows until one contains [text], then returns that frame.
@@ -451,13 +465,20 @@ class NoirDriver {
 
   /// Resizes the emulated terminal and reports the applied dimensions.
   Future<({int width, int height})> resize(int width, int height) async {
-    final json = await _call(
+    final applied = _parse(
       'resize',
-      args: <String, Object?>{'width': '$width', 'height': '$height'},
+      await _call(
+        'resize',
+        args: <String, Object?>{'width': '$width', 'height': '$height'},
+      ),
+      (json) => (
+        width: readJson<int>(json, 'width'),
+        height: readJson<int>(json, 'height'),
+        frames: readJson<int>(json, 'frames'),
+      ),
     );
-    final frameBaseline = json['frames']! as int;
-    await pollFrameAdvance(frames: _frames, before: frameBaseline);
-    return (width: json['width']! as int, height: json['height']! as int);
+    await pollFrameAdvance(frames: _frames, before: applied.frames);
+    return (width: applied.width, height: applied.height);
   }
 
   /// Rebuilds the whole widget tree through `ext.noir.reassemble`.
@@ -538,11 +559,14 @@ class NoirDriver {
   }
 
   Future<bool> _sendBytes(List<int> bytes, Duration settle) async {
-    final response = await _call(
+    final frameBaseline = _parse(
       'sendBytes',
-      args: <String, Object?>{'bytes': base64Encode(bytes)},
+      await _call(
+        'sendBytes',
+        args: <String, Object?>{'bytes': base64Encode(bytes)},
+      ),
+      (json) => readJson<int>(json, 'frames'),
     );
-    final frameBaseline = response['frames']! as int;
     // Wait for a paint, not for the scheduler to go idle. A pulsing app
     // never reports stable. If the input ended the app, the service is
     // gone and there will never be another frame.
@@ -581,11 +605,32 @@ class NoirDriver {
     return json;
   }
 
+  /// Reads one `ext.noir.driver.[method]` response with [read], naming the
+  /// method in the [FormatException] a malformed response throws.
+  T _parse<T>(
+    String method,
+    Map<String, dynamic> json,
+    T Function(Map<String, Object?> json) read,
+  ) {
+    try {
+      return read(json);
+    } on FormatException catch (error) {
+      throw FormatException(
+        'ext.noir.driver.$method returned a malformed response: '
+        '${error.message}',
+        jsonEncode(json),
+      );
+    }
+  }
+
   Future<void> _awaitDriverSurface(PollDeadline deadline) => awaitDriverReady(
     // Startup owns the launch budget. A deliberately short requestTimeout
     // applies only after launch and must not cut its readiness phase short.
-    frames: () async =>
-        (await _call('info', timeout: deadline.remaining))['frames']! as int,
+    frames: () async => _parse(
+      'info',
+      await _call('info', timeout: deadline.remaining),
+      (json) => readJson<int>(json, 'frames'),
+    ),
     timeout: deadline.remaining,
   );
 }
@@ -602,15 +647,18 @@ class DriverFrame {
   });
 
   /// Reads one `ext.noir.driver.capture` response.
+  ///
+  /// Throws [FormatException] when [json] is not one.
   factory DriverFrame.fromJson(Map<String, dynamic> json) => DriverFrame(
-    width: json['width']! as int,
-    height: json['height']! as int,
-    lines: (json['lines']! as List<Object?>).cast<String>(),
+    width: readJson<int>(json, 'width'),
+    height: readJson<int>(json, 'height'),
+    lines: readJsonList<String>(json, 'lines'),
     rows: <List<DriverCell>>[
-      for (final row in (json['rows'] as List<Object?>?) ?? const <Object?>[])
-        _parseRow(row! as Map<String, Object?>),
+      if (json['rows'] != null)
+        for (final (index, row) in readJsonList<Object?>(json, 'rows').indexed)
+          _parseRow(jsonObject(row, '"rows"[$index]', json)),
     ],
-    cursor: DriverCursor.fromJson(json['cursor']! as Map<String, Object?>),
+    cursor: DriverCursor.fromJson(readJsonObject(json, 'cursor')),
   );
 
   /// Emulated terminal columns.
@@ -632,10 +680,18 @@ class DriverFrame {
   bool contains(String text) => lines.any((line) => line.contains(text));
 
   static List<DriverCell> _parseRow(Map<String, Object?> row) {
-    final chars = (row['chars']! as List<Object?>).cast<String>();
-    final foregrounds = (row['fg']! as List<Object?>).cast<String>();
-    final backgrounds = (row['bg']! as List<Object?>).cast<String>();
-    final attributes = (row['attrs']! as List<Object?>).cast<int>();
+    final chars = readJsonList<String>(row, 'chars');
+    final foregrounds = readJsonList<String>(row, 'fg');
+    final backgrounds = readJsonList<String>(row, 'bg');
+    final attributes = readJsonList<int>(row, 'attrs');
+    if (foregrounds.length != chars.length ||
+        backgrounds.length != chars.length ||
+        attributes.length != chars.length) {
+      throw FormatException(
+        'Expected "fg", "bg", and "attrs" to hold one entry per cell',
+        row,
+      );
+    }
     return <DriverCell>[
       for (var x = 0; x < chars.length; x++)
         DriverCell(
@@ -684,13 +740,15 @@ class DriverCursor {
   });
 
   /// Reads the `cursor` object of a capture response.
+  ///
+  /// Throws [FormatException] when [json] is not one.
   factory DriverCursor.fromJson(Map<String, Object?> json) => DriverCursor(
-    visible: json['visible']! as bool,
-    x: json['x']! as int,
-    y: json['y']! as int,
-    style: json['style']! as String,
-    color: DriverColor.parse(json['color']! as String),
-    blinking: json['blinking']! as bool,
+    visible: readJson<bool>(json, 'visible'),
+    x: readJson<int>(json, 'x'),
+    y: readJson<int>(json, 'y'),
+    style: readJson<String>(json, 'style'),
+    color: DriverColor.parse(readJson<String>(json, 'color')),
+    blinking: readJson<bool>(json, 'blinking'),
   );
 
   /// Whether the app showed the cursor.

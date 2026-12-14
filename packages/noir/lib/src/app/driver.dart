@@ -453,12 +453,15 @@ final class DriverHost {
   ///
   /// Awaiting between polls is what lets the app's own frame timers run, so a
   /// driver that calls this after sending input observes the resulting frame.
+  /// The timeout is measured on a monotonic clock, so a wall-clock change
+  /// cannot end the wait early or stretch it.
   Future<Map<String, Object?>> waitStable({int timeoutMs = 2000}) async {
     _checkNotDisposed();
-    final deadline = DateTime.now().add(Duration(milliseconds: timeoutMs));
+    final timeout = Duration(milliseconds: timeoutMs);
+    final elapsed = Stopwatch()..start();
     var quietPolls = 0;
     while (quietPolls < _quietPollsRequired) {
-      if (!DateTime.now().isBefore(deadline)) {
+      if (elapsed.elapsed >= timeout) {
         return _stability(stable: false);
       }
       await Future<void>.delayed(_stabilityPollInterval);
