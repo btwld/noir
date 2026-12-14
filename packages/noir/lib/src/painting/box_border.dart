@@ -49,6 +49,7 @@ class Border extends BoxBorder {
     this.sides = const BorderSides(),
     this.title,
     this.titleAlignment = TextAlign.left,
+    this.titleColor,
     this.fill = false,
     List<int>? borderChars,
   }) : borderChars = snapshotBorderChars(borderChars);
@@ -59,6 +60,7 @@ class Border extends BoxBorder {
     BorderStyle style = BorderStyle.solid,
     String? title,
     TextAlign titleAlignment = TextAlign.left,
+    Color? titleColor,
     bool fill = false,
     List<int>? borderChars,
   }) : this(
@@ -67,6 +69,7 @@ class Border extends BoxBorder {
          sides: const BorderSides(),
          title: title,
          titleAlignment: titleAlignment,
+         titleColor: titleColor,
          fill: fill,
          borderChars: borderChars,
        );
@@ -82,6 +85,7 @@ class Border extends BoxBorder {
     BorderStyle style = BorderStyle.solid,
     String? title,
     TextAlign titleAlignment = TextAlign.left,
+    Color? titleColor,
     bool fill = false,
     List<int>? borderChars,
   }) : this(
@@ -95,6 +99,7 @@ class Border extends BoxBorder {
          ),
          title: title,
          titleAlignment: titleAlignment,
+         titleColor: titleColor,
          fill: fill,
          borderChars: borderChars,
        );
@@ -117,6 +122,13 @@ class Border extends BoxBorder {
   ///
   /// Only takes effect when [title] is not null.
   final TextAlign titleAlignment;
+
+  /// The colour of the [title], or null to draw it in [color].
+  ///
+  /// A quiet border color is often too faint for text, so a title that
+  /// must stay readable can take a text color here while the border keeps
+  /// its own.
+  final Color? titleColor;
 
   /// Whether to fill the interior of the box with [color].
   final bool fill;
@@ -156,6 +168,7 @@ class Border extends BoxBorder {
       fill: fill,
       title: title,
       titleAlignment: titleAlignment,
+      titleColor: titleColor,
       borderChars: borderChars,
     );
 
@@ -175,6 +188,7 @@ class Border extends BoxBorder {
         other.sides.left == sides.left &&
         other.title == title &&
         other.titleAlignment == titleAlignment &&
+        other.titleColor == titleColor &&
         other.fill == fill &&
         _listEquals(other.borderChars, borderChars);
   }
@@ -189,6 +203,7 @@ class Border extends BoxBorder {
     sides.left,
     title,
     titleAlignment,
+    titleColor,
     fill,
     borderChars == null ? null : Object.hashAll(borderChars!),
   );
@@ -203,6 +218,7 @@ class Border extends BoxBorder {
       );
     }
     if (title != null) parts.add('title: "$title"');
+    if (titleColor != null) parts.add('titleColor: $titleColor');
     if (fill) parts.add('fill');
     return 'Border(${parts.join(', ')})';
   }

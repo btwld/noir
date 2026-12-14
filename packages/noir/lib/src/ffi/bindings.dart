@@ -369,6 +369,7 @@ class OpenTuiBindings {
       nativeBorderChars.asTypedList(11).setAll(0, borderChars);
       final (title, titleLength) = _utf8(allocator, options.title ?? '');
       final nativeBorderColor = _colorToNative(borderColor, allocator);
+      final titleColor = options.titleColor;
       _native.bufferDrawBox(
         buffer.value,
         x,
@@ -379,7 +380,9 @@ class OpenTuiBindings {
         _boxOptionsToNative(options),
         nativeBorderColor,
         _colorToNative(backgroundColor, allocator),
-        nativeBorderColor,
+        titleColor == null
+            ? nativeBorderColor
+            : _colorToNative(titleColor, allocator),
         title,
         titleLength,
       );

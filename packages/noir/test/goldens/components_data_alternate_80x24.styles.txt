@@ -42,9 +42,13 @@
 40,4:#ffffffff|#1f0f14ff|0 * 40
 0,5:#ffffffff|#1f0f14ff|0 * 80
 0,6:#ffffffff|#1f0f14ff|0 * 2
-2,6:#6b383dff|#2e171cff|0 * 38
+2,6:#6b383dff|#2e171cff|0 * 2
+4,6:#b8948cff|#2e171cff|0 * 21
+25,6:#6b383dff|#2e171cff|0 * 15
 40,6:#ffffffff|#1f0f14ff|0
-41,6:#6b383dff|#2e171cff|0 * 37
+41,6:#6b383dff|#2e171cff|0 * 2
+43,6:#b8948cff|#2e171cff|0 * 13
+56,6:#6b383dff|#2e171cff|0 * 22
 78,6:#ffffffff|#1f0f14ff|0 * 2
 0,7:#ffffffff|#1f0f14ff|0 * 2
 2,7:#6b383dff|#2e171cff|0

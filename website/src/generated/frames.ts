@@ -2039,7 +2039,7 @@ export const terminalFrames: Record<string, TerminalFrameData> = {
     sourceSha256:
       '64952ed14145c674701c20f9ce2f1250f3305fa273e6798342887fd8ffb364c1',
     visualSha256:
-      'feda181799a1a48a029596f2a45d04954c19e2e573653c2ff24387cea9ff5b54',
+      'be26ed44bb7f908b89d9a419d105192ade4c8538e8b3c751546a5a36bc5490cd',
     lines: [
       '',
       '  Components demo  DARK   RUNNING  ·',
@@ -2246,7 +2246,17 @@ export const terminalFrames: Record<string, TerminalFrameData> = {
           bg: '#090a0b',
         },
         {
-          text: '┌─ Controls ───────────────────────────────────────────────────────────────┐',
+          text: '┌─',
+          fg: '#2e3847',
+          bg: '#0f1013',
+        },
+        {
+          text: ' Controls ',
+          fg: '#999999',
+          bg: '#0f1013',
+        },
+        {
+          text: '───────────────────────────────────────────────────────────────┐',
           fg: '#2e3847',
           bg: '#0f1013',
         },
@@ -2447,7 +2457,17 @@ export const terminalFrames: Record<string, TerminalFrameData> = {
           bg: '#090a0b',
         },
         {
-          text: '┌─ Badges ─────────────────────────────────────────────────────────────────┐',
+          text: '┌─',
+          fg: '#2e3847',
+          bg: '#0f1013',
+        },
+        {
+          text: ' Badges ',
+          fg: '#999999',
+          bg: '#0f1013',
+        },
+        {
+          text: '─────────────────────────────────────────────────────────────────┐',
           fg: '#2e3847',
           bg: '#0f1013',
         },
@@ -2641,7 +2661,7 @@ export const terminalFrames: Record<string, TerminalFrameData> = {
     sourceSha256:
       '66a4f7b047b7269ccb33934c583f210658a8ce72574f32b051c5dfe6032369b8',
     visualSha256:
-      '087b4e591595b5a3ce78cffb5c927588d7cbd2061848db1684bb20a71b186a30',
+      '9a290d54afdc65db01633f1033718b4302da9b75f70e2605886972476dabc7e9',
     lines: [
       '',
       '  Theme demo — light',
@@ -2704,7 +2724,17 @@ export const terminalFrames: Record<string, TerminalFrameData> = {
           bg: '#fafaf7',
         },
         {
-          text: '┌─ surfaceVariant ───────────┐',
+          text: '┌─',
+          fg: '#bdc2cc',
+          bg: '#ededeb',
+        },
+        {
+          text: ' surfaceVariant ',
+          fg: '#666670',
+          bg: '#ededeb',
+        },
+        {
+          text: '───────────┐',
           fg: '#bdc2cc',
           bg: '#ededeb',
         },
