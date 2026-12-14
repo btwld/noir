@@ -67,12 +67,30 @@ enum DriverCaptureFormat {
 /// size and defaults to 80x24: the driver, not the app, owns the geometry it
 /// is emulating. A driver that wants a different size passes `NOIR_DRIVE_SIZE`
 /// or calls `ext.noir.driver.resize`.
-DriverHost? createDriveModeHost(Map<String, String> environment) {
+///
+/// `NOIR_DRIVE_PARENT=stdin` is how a driver that launched this process names
+/// the channel it owns: the write end of this process's stdin, which it never
+/// writes to or closes while it runs. When that channel ends, the driver is
+/// gone, so the app shuts itself down as [DriverHost.quit] would rather than
+/// run on with nobody to quit it. Without that variable, as for a process
+/// the driver did not launch, stdin is never read.
+DriverHost? createDriveModeHost(
+  Map<String, String> environment, {
+  @visibleForTesting Stream<List<int>>? stdin,
+  @visibleForTesting void Function(int exitCode)? exitProcess,
+}) {
   if (environment[_driveModeKey] != '1') {
     return null;
   }
   final size = _parseDriveSize(environment[_driveModeSizeKey]);
-  return DriverHost.create(width: size.width, height: size.height);
+  return DriverHost.create(
+    width: size.width,
+    height: size.height,
+    parentLink: environment[_driveParentKey] == _driveParentStdin
+        ? stdin ?? io.stdin
+        : null,
+    exitProcess: exitProcess,
+  );
 }
 
 /// Hosts the `ext.noir.driver.*` service extensions for one driven app.
@@ -85,10 +103,12 @@ final class DriverHost {
     required TuiBinding binding,
     required Renderer renderer,
     required StdinInputDriver inputDriver,
+    required Stream<List<int>>? parentLink,
     required void Function(int exitCode) exitProcess,
   }) : _binding = binding,
        _renderer = renderer,
        _inputDriver = inputDriver,
+       _parentLink = parentLink,
        _exitProcess = exitProcess;
 
   /// Builds a headless binding painting into a non-terminal testing renderer.
@@ -99,9 +119,14 @@ final class DriverHost {
   /// which keeps every byte until the renderer is destroyed, stays empty for
   /// the whole session. The renderer is injected rather than owned by the
   /// binding's session, so this host disposes it.
+  ///
+  /// When [parentLink] is given, [start] watches it, and its end or failure
+  /// means the driver that launched this app is gone: the host then shuts
+  /// down as [quit] does. Data on it is ignored.
   factory DriverHost.create({
     required int width,
     required int height,
+    Stream<List<int>>? parentLink,
     @visibleForTesting void Function(int exitCode)? exitProcess,
   }) {
     final renderer = Renderer.create(width, height, testing: true)
@@ -122,6 +147,7 @@ final class DriverHost {
         // exists so injected bytes reach the app through the same ANSI parser
         // a real terminal session feeds.
         inputDriver: StdinInputDriver(binding.inputManager.dispatcher),
+        parentLink: parentLink,
         exitProcess: exitProcess ?? io.exit,
       );
     } on Object catch (error, stackTrace) {
@@ -148,8 +174,10 @@ final class DriverHost {
   final TuiBinding _binding;
   final Renderer _renderer;
   final StdinInputDriver _inputDriver;
+  final Stream<List<int>>? _parentLink;
   final void Function(int exitCode) _exitProcess;
   Timer? _keepAlive;
+  StreamSubscription<List<int>>? _parentWatch;
 
   /// A renderer of its own for the last presented frame when that frame
   /// showed an image, and null otherwise. See [_present].
@@ -172,6 +200,12 @@ final class DriverHost {
     _checkNotDisposed();
     _activeHost = this;
     _keepAlive ??= Timer.periodic(_keepAliveInterval, (_) {});
+    _parentWatch ??= _parentLink?.listen(
+      null,
+      onDone: _handleParentLost,
+      onError: (Object _) => _handleParentLost(),
+      cancelOnError: true,
+    );
     registerHotReloadExtension(app);
     registerDriverExtensions(
       registered: _registeredExtensions,
@@ -456,7 +490,8 @@ final class DriverHost {
     Timer(_quitDelay, _shutdown);
   }
 
-  /// Releases the keep-alive timer, the binding, and the borrowed renderer.
+  /// Releases the keep-alive timer, the parent watch, the binding, and the
+  /// borrowed renderer.
   void dispose() {
     if (_disposed) {
       return;
@@ -468,6 +503,8 @@ final class DriverHost {
     final keepAlive = _keepAlive;
     _keepAlive = null;
     keepAlive?.cancel();
+    _parentWatch?.cancel().ignore();
+    _parentWatch = null;
 
     final failures = FirstErrorRecorder();
     failures
@@ -548,6 +585,17 @@ final class DriverHost {
     };
   }
 
+  /// Ends the session whose driver is gone, with the status the app last
+  /// requested, 0 by default.
+  ///
+  /// No request is in flight to finish first, so this does not wait.
+  void _handleParentLost() {
+    _parentWatch = null;
+    if (_disposed || _exiting) return;
+    _exiting = true;
+    _shutdown();
+  }
+
   void _shutdown() {
     try {
       dispose();
@@ -582,6 +630,8 @@ const int _imageCharFlag = 0x40000000;
 
 const String _driveModeKey = 'NOIR_DRIVE';
 const String _driveModeSizeKey = 'NOIR_DRIVE_SIZE';
+const String _driveParentKey = 'NOIR_DRIVE_PARENT';
+const String _driveParentStdin = 'stdin';
 const int _defaultDriveWidth = 80;
 const int _defaultDriveHeight = 24;
 

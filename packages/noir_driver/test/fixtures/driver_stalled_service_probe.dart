@@ -6,8 +6,12 @@ import 'dart:io';
 // A responsive VM-service peer with deliberately pending RPCs. Shutdown tests
 // can also leave it alive after acknowledging quit, reject the request, or let
 // it end by itself soon after it is ready. Every quit request is reported on
-// stdout so a test can count them.
+// stdout so a test can count them, and so is the parent-loss channel on
+// request.
 void main(List<String> arguments) {
+  if (arguments.contains('--print-parent')) {
+    stdout.writeln('parent: ${Platform.environment['NOIR_DRIVE_PARENT']}');
+  }
   final keepAlive = Timer.periodic(const Duration(seconds: 1), (_) {});
   var infoRequests = 0;
   registerExtension('ext.noir.driver.info', (_, _) async {

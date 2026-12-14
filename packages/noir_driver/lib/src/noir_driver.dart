@@ -197,7 +197,10 @@ class NoirDriver {
   /// [width] and [height] set the emulated terminal size. The child's stdout
   /// and stderr are captured rather than inherited so the driving terminal
   /// stays clean for rendered frames; each line goes to [onAppOutput], which
-  /// defaults to a prefixed line on this process's stderr.
+  /// defaults to a prefixed line on this process's stderr. The child's stdin
+  /// is a pipe this driver holds open and never writes to: when this process
+  /// ends without shutting the app down, the pipe closes and the app shuts
+  /// itself down rather than run on with nobody to quit it.
   ///
   /// [timeout] is one budget for process start, connection, isolate discovery,
   /// and the first frame. A failed launch terminates the owned process, then
@@ -244,6 +247,10 @@ class NoirDriver {
         environment: <String, String>{
           'NOIR_DRIVE': '1',
           'NOIR_DRIVE_SIZE': '${width}x$height',
+          // This driver owns the write end of the app's stdin and never
+          // writes to or closes it, so the app reads its end as the driver
+          // going away, however this process ends.
+          'NOIR_DRIVE_PARENT': 'stdin',
         },
       ),
     );
@@ -788,6 +795,10 @@ Future<VmService> _connect(
 
 /// Owns [process] from here on: killing it ends it, and once it has exited
 /// its workspace is deleted and the [connection] it has by then is released.
+///
+/// The shutdown holds [process], and with it the write end of the app's
+/// stdin, until the exit. A collected pipe would close and read as a lost
+/// driver on the app's side.
 DriverShutdown _ownProcess(
   Process process,
   Directory workspace,

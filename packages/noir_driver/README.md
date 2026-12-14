@@ -17,6 +17,11 @@ the app's production ANSI parser, and locator clicks resolve through the
 production render tree's hit testing — so a driven interaction takes the path
 a real terminal would.
 
+The app's stdin is a pipe the driver holds open and never writes to. If the
+driving process ends without quitting the app, the pipe closes and the app
+shuts itself down. An app started with `NOIR_DRIVE=1` by anything else never
+reads its stdin.
+
 ## Install
 
 ```sh

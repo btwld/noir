@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -660,6 +661,88 @@ void main() {
       expect(host.info, throwsStateError, reason: 'the host is disposed too');
     },
   );
+
+  group('parent loss', () {
+    test('a driver-launched app shuts down when its stdin closes', () async {
+      final parent = StreamController<List<int>>();
+      final exits = <int>[];
+      final host = createDriveModeHost(
+        const <String, String>{'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': 'stdin'},
+        stdin: parent.stream,
+        exitProcess: exits.add,
+      )!;
+      addTearDown(host.dispose);
+      final app = mountTuiAppForTesting(
+        host.binding,
+        const _Counter(),
+        exitCodeSink: host.handleAppExit,
+      );
+      host.start(app);
+      expect(parent.hasListener, isTrue);
+
+      // The driver never writes; data on the channel is not a loss.
+      parent.add(<int>[0x0a]);
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, isEmpty);
+
+      await parent.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, [0], reason: 'the orphaned app exits on its own');
+      expect(host.info, throwsStateError, reason: 'after disposing the host');
+      expect(parent.hasListener, isFalse);
+    });
+
+    test('a failed channel counts as a lost parent', () async {
+      final parent = StreamController<List<int>>();
+      addTearDown(parent.close);
+      final exits = <int>[];
+      final host = createDriveModeHost(
+        const <String, String>{'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': 'stdin'},
+        stdin: parent.stream,
+        exitProcess: exits.add,
+      )!;
+      addTearDown(host.dispose);
+      host.start(
+        mountTuiAppForTesting(
+          host.binding,
+          const _Counter(),
+          exitCodeSink: host.handleAppExit,
+        ),
+      );
+
+      parent.addError(const io.StdinException('read failed'));
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, [0]);
+      expect(host.info, throwsStateError);
+    });
+
+    for (final environment in const <Map<String, String>>[
+      {'NOIR_DRIVE': '1'},
+      {'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': ''},
+      {'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': 'pipe'},
+    ]) {
+      test('an app the driver did not launch ignores stdin: $environment', () {
+        final parent = StreamController<List<int>>();
+        // Nothing listens, so the close it returns would never complete.
+        addTearDown(() => unawaited(parent.close()));
+        final host = createDriveModeHost(
+          environment,
+          stdin: parent.stream,
+          exitProcess: (_) => fail('must not exit'),
+        )!;
+        addTearDown(host.dispose);
+        host.start(
+          mountTuiAppForTesting(
+            host.binding,
+            const _Counter(),
+            exitCodeSink: host.handleAppExit,
+          ),
+        );
+
+        expect(parent.hasListener, isFalse);
+      });
+    }
+  });
 
   test('a failed extension registration is retried, not skipped', () {
     final registered = <String>{};
