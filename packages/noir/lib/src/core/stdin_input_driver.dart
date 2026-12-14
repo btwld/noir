@@ -89,6 +89,10 @@ final Expando<SharedStdinInputSource> _sharedStdin =
 /// starts within that turn, such as a full-screen app started right after a
 /// prompt session closes, takes it over instead.
 ///
+/// Each reader's callbacks run in the zone it called [listen] from, as a
+/// stream subscription's do, so a failure in one reaches that reader's
+/// error handling and never the zone of a reader before it.
+///
 /// [listen] throws a [StateError] while another reader holds the
 /// subscription, once it has been released, and after the input has ended.
 @internal
@@ -155,16 +159,14 @@ final class SharedStdinInputSource implements StdinInputSource {
     return reader;
   }
 
-  void _data(List<int> bytes) => _reader?._onData?.call(bytes);
+  void _data(List<int> bytes) => _reader?._deliver(bytes);
 
   void _error(Object error, StackTrace stackTrace) {
-    final handler = _reader?._onError;
-    if (handler == null) {
+    final reader = _reader;
+    if (reader == null) {
       Zone.current.handleUncaughtError(error, stackTrace);
-    } else if (handler is void Function(Object, StackTrace)) {
-      handler(error, stackTrace);
-    } else if (handler is void Function(Object)) {
-      handler(error);
+    } else {
+      reader._deliverError(error, stackTrace);
     }
   }
 
@@ -173,7 +175,7 @@ final class SharedStdinInputSource implements StdinInputSource {
     _subscription = null;
     final reader = _reader;
     _reader = null;
-    reader?._onDone?.call();
+    reader?._deliverDone();
   }
 
   void _cancel(_SharedReader reader) {
@@ -208,15 +210,43 @@ final class SharedStdinInputSource implements StdinInputSource {
 }
 
 /// One reader's view of a [SharedStdinInputSource] subscription.
+///
+/// Its callbacks run in [_zone], the zone it was listened from, whichever
+/// zone delivers the event.
 final class _SharedReader implements StreamSubscription<List<int>> {
-  _SharedReader(this._owner, this._onData);
+  _SharedReader(this._owner, void Function(List<int>) onData)
+    : _zone = Zone.current {
+    this.onData(onData);
+  }
 
   final SharedStdinInputSource _owner;
+  final Zone _zone;
   void Function(List<int>)? _onData;
   Function? _onError;
   void Function()? _onDone;
   bool _cancelled = false;
   int _pauses = 0;
+
+  void _deliver(List<int> bytes) {
+    final onData = _onData;
+    if (onData != null) _zone.runUnaryGuarded(onData, bytes);
+  }
+
+  void _deliverError(Object error, StackTrace stackTrace) {
+    final handler = _onError;
+    if (handler is void Function(Object, StackTrace)) {
+      _zone.runBinaryGuarded(handler, error, stackTrace);
+    } else if (handler is void Function(Object)) {
+      _zone.runUnaryGuarded(handler, error);
+    } else {
+      _zone.handleUncaughtError(error, stackTrace);
+    }
+  }
+
+  void _deliverDone() {
+    final onDone = _onDone;
+    if (onDone != null) _zone.runGuarded(onDone);
+  }
 
   @override
   Future<void> cancel() {
@@ -228,14 +258,25 @@ final class _SharedReader implements StreamSubscription<List<int>> {
   }
 
   @override
-  void onData(void Function(List<int> data)? handleData) =>
-      _onData = handleData;
+  void onData(void Function(List<int> data)? handleData) => _onData =
+      handleData == null ? null : _zone.registerUnaryCallback(handleData);
 
   @override
-  void onError(Function? handleError) => _onError = handleError;
+  void onError(Function? handleError) => _onError = switch (handleError) {
+    null => null,
+    final void Function(Object, StackTrace) handler =>
+      _zone.registerBinaryCallback(handler),
+    final void Function(Object) handler => _zone.registerUnaryCallback(handler),
+    _ => throw ArgumentError.value(
+      handleError,
+      'handleError',
+      'must take an error, or an error and a stack trace',
+    ),
+  };
 
   @override
-  void onDone(void Function()? handleDone) => _onDone = handleDone;
+  void onDone(void Function()? handleDone) =>
+      _onDone = handleDone == null ? null : _zone.registerCallback(handleDone);
 
   @override
   void pause([Future<void>? resumeSignal]) {

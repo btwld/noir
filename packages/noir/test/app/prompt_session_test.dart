@@ -4,8 +4,9 @@ import 'dart:convert';
 import 'package:noir/noir.dart';
 import 'package:noir/src/app/prompt_session.dart'
     show createPromptSessionForTesting;
+import 'package:noir/src/core/input.dart' show InputDispatcher;
 import 'package:noir/src/core/stdin_input_driver.dart'
-    show SharedStdinInputSource, StdinInputSource;
+    show SharedStdinInputSource, StdinInputDriver, StdinInputSource;
 import 'package:test/test.dart';
 
 /// A prompt session asks on a terminal it does not own: it reads keys from
@@ -911,6 +912,50 @@ void main() {
       expect(answer, isA<PromptUnavailable<bool>>());
       expect(t.writes.join(), isNot(contains('Again?')));
       await later.close();
+    });
+
+    test('an app that takes the input over in the same turn reports its '
+        'own key handler failures', () async {
+      final t = _Terminal();
+      final stdin = SharedStdinInputSource(t.input);
+      final promptErrors = <Object>[];
+      final appErrors = <Object>[];
+      final keys = <String>[];
+      final failure = StateError('key handler failed');
+      late StdinInputDriver driver;
+
+      final done = Completer<void>();
+      unawaited(
+        runZonedGuarded(() async {
+          final session = t.open(through: stdin);
+          final asked = session.confirm('One?', initialValue: true);
+          await t.settle();
+          t.type('y');
+          await asked;
+          await session.close();
+          // The app starts in the turn the session closes, in its own zone.
+          runZonedGuarded(() {
+            final dispatcher = InputDispatcher()
+              ..onKey((event) {
+                keys.add(event.character ?? '');
+                if (event.character == 'x') throw failure;
+              });
+            driver = StdinInputDriver(dispatcher, source: stdin);
+            expect(driver.start(), isTrue);
+          }, (error, _) => appErrors.add(error));
+          done.complete();
+        }, (error, _) => promptErrors.add(error)),
+      );
+      await done.future;
+
+      t
+        ..type('a')
+        ..type('x');
+      await Future<void>.delayed(Duration.zero);
+      expect(keys, ['a', 'x']);
+      expect(appErrors, [same(failure)]);
+      expect(promptErrors, isEmpty);
+      driver.stop();
     });
   });
 

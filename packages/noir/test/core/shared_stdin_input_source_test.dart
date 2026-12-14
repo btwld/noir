@@ -139,6 +139,90 @@ void main() {
     expect(stdin.cancelled, isTrue);
     expect(stdin.listens, 1);
   });
+
+  group('a reader that takes over in another zone', () {
+    // Two guarded zones stand in for a prompt that finished and a
+    // full-screen app that starts in the same turn. Each reader's callbacks
+    // run, and report their failures, in the zone it listened from.
+    late _OnceInput source;
+    late SharedStdinInputSource shared;
+    late List<Object> firstErrors;
+    late List<Object> secondErrors;
+    late Zone first;
+    late Zone second;
+
+    setUp(() {
+      source = _OnceInput();
+      shared = SharedStdinInputSource(source);
+      firstErrors = <Object>[];
+      secondErrors = <Object>[];
+      runZonedGuarded(() => first = Zone.current, (e, _) => firstErrors.add(e));
+      runZonedGuarded(
+        () => second = Zone.current,
+        (e, _) => secondErrors.add(e),
+      );
+      first.run(() => shared.listen((_) {}).cancel());
+    });
+
+    test('receives data in its own zone', () {
+      final zones = <Zone>[];
+      second.run(() => shared.listen((_) => zones.add(Zone.current)));
+      source.add([1]);
+      expect(zones, [same(second)]);
+    });
+
+    test('reports a throwing data callback to its own zone', () {
+      final failure = StateError('key handler failed');
+      second.run(() => shared.listen((_) => throw failure));
+      source.add([1]);
+      expect(secondErrors, [same(failure)]);
+      expect(firstErrors, isEmpty);
+    });
+
+    test('handles read errors in its own zone', () {
+      final zones = <Zone>[];
+      second.run(
+        () => shared.listen((_) {}).onError((Object error) {
+          zones.add(Zone.current);
+        }),
+      );
+      source.fail(StateError('read failed'));
+      expect(zones, [same(second)]);
+    });
+
+    test('reports a throwing error handler to its own zone', () {
+      final failure = StateError('error handler failed');
+      second.run(
+        () => shared.listen((_) {}).onError((Object _) => throw failure),
+      );
+      source.fail(StateError('read failed'));
+      expect(secondErrors, [same(failure)]);
+      expect(firstErrors, isEmpty);
+    });
+
+    test('reports an unhandled read error to its own zone', () {
+      final failure = StateError('read failed');
+      second.run(() => shared.listen((_) {}));
+      source.fail(failure);
+      expect(secondErrors, [same(failure)]);
+      expect(firstErrors, isEmpty);
+    });
+
+    test('is told the input ended in its own zone', () async {
+      final zones = <Zone>[];
+      final failure = StateError('done handler failed');
+      second.run(
+        () => shared.listen((_) {}).onDone(() {
+          zones.add(Zone.current);
+          throw failure;
+        }),
+      );
+      await source.end();
+      expect(zones, [same(second)]);
+      expect(secondErrors, [same(failure)]);
+      expect(firstErrors, isEmpty);
+    });
+  });
 }
 
 /// A terminal standard input: listened to at most once, as Dart's is.
