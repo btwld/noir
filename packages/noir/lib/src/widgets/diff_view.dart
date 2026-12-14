@@ -599,7 +599,7 @@ final class _DiffViewState extends State<DiffView>
     _presentation = _buildPresentation(widget);
     _resetHunkGeometry();
     widget.controller?._attach(_jumpToHunk);
-    _refreshHighlights();
+    _refreshHighlights(widget);
   }
 
   @override
@@ -610,37 +610,66 @@ final class _DiffViewState extends State<DiffView>
     if ((widget.rowBuilder == null) != (oldWidget.rowBuilder == null)) {
       _retainFocusAcrossRendererChange();
     }
-    if (!identical(widget.scrollController, oldWidget.scrollController)) {
-      _scrollController.removeListener(_handleScrollMetricsChanged);
-      if (_ownsScrollController) _scrollController.dispose();
-      _scrollController = widget.scrollController ?? ScrollController();
-      _ownsScrollController = widget.scrollController == null;
-      _scrollController.addListener(_handleScrollMetricsChanged);
+    // The held controller, rather than the previous widget's, decides the
+    // swap, and an owned one is disposed only once the update is accepted:
+    // a rejected update restores it, still attached to the scroll box that
+    // was built with it.
+    final previousController = _scrollController;
+    final previouslyOwned = _ownsScrollController;
+    if (!identical(
+      previouslyOwned ? null : previousController,
+      widget.scrollController,
+    )) {
+      _swapScrollController(
+        widget.scrollController ?? ScrollController(),
+        owned: widget.scrollController == null,
+      );
     }
+    final previousPresentation = _presentation;
     final presentationChanged =
         !identical(widget.document, oldWidget.document) ||
         widget.mode != oldWidget.mode ||
         widget.showLineNumbers != oldWidget.showLineNumbers ||
         widget.splitColumnWidth != oldWidget.splitColumnWidth;
     var survives = widget.selectable;
+    var highlightsRefreshed = false;
     if (presentationChanged) {
-      final previousText = _presentation.text;
       _presentation = _buildPresentation(widget);
       survives &= selectionSurvivesReplacement(
-        previousText,
+        previousPresentation.text,
         _presentation.text,
       );
-      _refreshHighlights();
+      _refreshHighlights(widget);
+      highlightsRefreshed = true;
     } else if (!identical(widget.highlighter, oldWidget.highlighter) ||
         widget.language != oldWidget.language) {
-      _refreshHighlights();
+      _refreshHighlights(widget);
+      highlightsRefreshed = true;
     }
     if (!survives) {
       _dragging = false;
       if (_selection != null) {
         _selection = null;
-        widget.onSelectionChanged?.call(null);
+        try {
+          widget.onSelectionChanged?.call(null);
+        } on Object {
+          // The update is rejected and the previous widget stays, so the view
+          // returns to that widget's scroll controller and document. The
+          // selection stays ended, as the listener was told.
+          if (!identical(_scrollController, previousController)) {
+            final rejected = _scrollController;
+            final rejectedOwned = _ownsScrollController;
+            _swapScrollController(previousController, owned: previouslyOwned);
+            if (rejectedOwned) rejected.dispose();
+          }
+          _presentation = previousPresentation;
+          if (highlightsRefreshed) _refreshHighlights(oldWidget);
+          rethrow;
+        }
       }
+    }
+    if (previouslyOwned && !identical(_scrollController, previousController)) {
+      previousController.dispose();
     }
     if (presentationChanged ||
         widget.wrap != oldWidget.wrap ||
@@ -664,11 +693,23 @@ final class _DiffViewState extends State<DiffView>
   @override
   HighlightErrorCallback? get onHighlightError => widget.onHighlightError;
 
-  void _refreshHighlights() => refreshHighlights(
+  void _refreshHighlights(DiffView configuration) => refreshHighlights(
     _presentation.text,
-    widget.highlighter,
-    widget.language,
+    configuration.highlighter,
+    configuration.language,
   );
+
+  /// Scrolls with [controller], which this state disposes later when
+  /// [owned]. The controller it replaces is left to the caller.
+  void _swapScrollController(
+    ScrollController controller, {
+    required bool owned,
+  }) {
+    _scrollController.removeListener(_handleScrollMetricsChanged);
+    _scrollController = controller;
+    _ownsScrollController = owned;
+    controller.addListener(_handleScrollMetricsChanged);
+  }
 
   void _retainFocusAcrossRendererChange() {
     var current = context.owner.focusManager.primaryFocus;

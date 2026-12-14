@@ -236,6 +236,7 @@ final class _MarkdownViewState extends State<MarkdownView>
     super.didUpdateWidget(oldWidget);
     syncFocusNode();
     final replaced = widget.markdown != oldWidget.markdown;
+    final previousNodes = _nodes;
     if (replaced) _nodes = _parseMarkdown(widget.markdown);
     // A selection or drag that began in the replaced document ends with it,
     // even when the source only grew: appended source can restyle the blocks
@@ -245,7 +246,15 @@ final class _MarkdownViewState extends State<MarkdownView>
       _dragging = false;
       if (_selection != null) {
         _selection = null;
-        widget.onSelectionChanged?.call(null);
+        try {
+          widget.onSelectionChanged?.call(null);
+        } on Object {
+          // The update is rejected and the previous widget stays, so the view
+          // keeps that widget's document. The selection stays ended, as the
+          // listener was told.
+          _nodes = previousNodes;
+          rethrow;
+        }
       }
     }
   }
