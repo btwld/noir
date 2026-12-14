@@ -181,6 +181,7 @@ final class TuiBinding {
       _scheduler.setFrameCallback(_drawFrame);
       _owner.setFrameCallback(_scheduler.scheduleFrame);
       _inputDispatcher.setEventDispatch(_scheduler.scheduleFrame);
+      _inputDispatcher.setHandlerFailure(_stopAfterInputFailure);
 
       session = TerminalSession(
         width: width,
@@ -215,7 +216,9 @@ final class TuiBinding {
         if (builtOwner != null && builtRenderView != null)
           () => builtOwner.clearRootRenderObject(builtRenderView),
         if (builtDispatcher != null)
-          () => builtDispatcher.setEventDispatch(null),
+          () => builtDispatcher
+            ..setEventDispatch(null)
+            ..setHandlerFailure(null),
         ?builtOwner?.clearRenderer,
         ?builtOwner?.dispose,
         ?builtSession?.close,
@@ -335,15 +338,24 @@ final class TuiBinding {
     try {
       _runFrame(timestamp, () => presenting = true);
     } on Object {
-      if (!_disposed &&
-          !_disposing &&
-          (presenting ||
-              (_session.ownsTerminal &&
-                  Zone.current.inSameErrorZone(Zone.root)))) {
+      if (presenting || _failureEndsProcess) {
         _stopAfterFailure();
       }
       rethrow;
     }
+  }
+
+  /// Whether an error escaping now ends the process with a terminal this
+  /// session set up: no zone will catch it, and the session owns the
+  /// renderer that changed the terminal's modes.
+  bool get _failureEndsProcess =>
+      _session.ownsTerminal && Zone.current.inSameErrorZone(Zone.root);
+
+  /// Ends the binding before an input handler failure escapes, when that
+  /// failure would end the process with the terminal still set up. Any other
+  /// host keeps running so it can recover, like after a failed frame.
+  void _stopAfterInputFailure() {
+    if (_failureEndsProcess) _stopAfterFailure();
   }
 
   void _runFrame(Duration timestamp, void Function() willPresent) {
@@ -386,6 +398,7 @@ final class TuiBinding {
 
   /// Ends the binding after a frame failure, without replacing that error.
   void _stopAfterFailure() {
+    if (_disposed || _disposing) return;
     if (_walkingTree) {
       // A frame flushed from inside another one's walk: the outer walk still
       // uses the tree, so leave the decision to the outer frame.
@@ -505,7 +518,11 @@ final class TuiBinding {
         failures.attempt(root.unmount);
       }
       failures.attempt(() => _owner.clearRootRenderObject(_renderView));
-      failures.attempt(() => _inputDispatcher.setEventDispatch(null));
+      failures.attempt(
+        () => _inputDispatcher
+          ..setEventDispatch(null)
+          ..setHandlerFailure(null),
+      );
       failures.attempt(_owner.clearRenderer);
       failures.attempt(_owner.dispose);
       failures.attempt(_session.close);

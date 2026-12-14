@@ -4,11 +4,14 @@ import 'package:noir/noir.dart';
 import 'package:noir/noir_low_level.dart';
 import 'package:noir/src/app/terminal_session.dart';
 import 'package:noir/src/app/tui_binding.dart' show createTuiBindingForTesting;
+import 'package:noir/src/core/input.dart'
+    show InputDispatcher, InputManagerKernelAccess;
 import 'package:test/test.dart';
 
-/// A frame that fails where nothing will catch it ends the process. A
-/// session that set up the terminal itself restores it first, then lets the
-/// original error go. Every other host keeps running so it can recover.
+/// A frame or an input handler that fails where nothing will catch it ends
+/// the process. A session that set up the terminal itself restores it first,
+/// then lets the original error go. Every other host keeps running so it can
+/// recover.
 void main() {
   test('an uncaught build failure restores an owned terminal first', () {
     final fixture = _Fixture.owned();
@@ -86,6 +89,63 @@ void main() {
     // Ending the stopped host again is a no-op.
     fixture.binding.dispose();
   });
+
+  group('input', _inputTests);
+}
+
+void _inputTests() {
+  KeyEvent key() => KeyEvent(logicalKey: LogicalKeyboardKey.keyA, keyCode: 97);
+
+  test('an uncaught input handler failure restores an owned terminal', () {
+    final fixture = _Fixture.owned();
+    final error = StateError('handler failed');
+    fixture.binding.inputManager.onKey((_) => throw error);
+
+    expect(
+      () => Zone.root.run(() => fixture.dispatcher.dispatchKeyEvent(key())),
+      throwsA(same(error)),
+    );
+
+    expect(fixture.platform.writes.join(), contains('\x1b[?1049l'));
+    expect(fixture.disposals, 1, reason: 'the tree was unmounted');
+    expect(fixture.binding.renderer, isNull, reason: 'session closed');
+  });
+
+  test('a guarded zone keeps an owned session running after a handler', () {
+    final fixture = _Fixture.owned();
+    final error = StateError('handler failed');
+    var fail = true;
+    var handled = 0;
+    fixture.binding.inputManager.onKey((_) {
+      handled++;
+      if (fail) throw error;
+    });
+
+    expect(
+      () => fixture.dispatcher.dispatchKeyEvent(key()),
+      throwsA(same(error)),
+    );
+
+    expect(fixture.platform.writes.join(), isNot(contains('\x1b[?1049l')));
+    expect(fixture.disposals, 0);
+    fail = false;
+    fixture.dispatcher.dispatchKeyEvent(key());
+    expect(handled, 2, reason: 'the next event still reached the handler');
+    fixture.binding.dispose();
+  });
+
+  test('a headless host keeps running after an uncaught handler failure', () {
+    final fixture = _Fixture.headless();
+    final error = StateError('handler failed');
+    fixture.binding.inputManager.onKey((_) => throw error);
+
+    expect(
+      () => Zone.root.run(() => fixture.dispatcher.dispatchKeyEvent(key())),
+      throwsA(same(error)),
+    );
+    expect(fixture.disposals, 0);
+    fixture.binding.dispose();
+  });
 }
 
 final class _Fixture {
@@ -108,7 +168,10 @@ final class _Fixture {
       terminalPlatform: platform,
       rendererFactory: (width, height) =>
           Renderer.create(width, height, testing: true),
-      inputDriverFactory: (_) => _NoopInputDriver(),
+      inputDriverFactory: (dispatcher) {
+        _dispatcher = dispatcher;
+        return _NoopInputDriver();
+      },
       exitProcess: (_) {},
       renderFrame: render,
     );
@@ -143,9 +206,15 @@ final class _Fixture {
   final _Platform platform = _Platform();
   final ValueNotifier<int> rebuild = ValueNotifier<int>(0);
   late final TuiBinding binding;
+  InputDispatcher? _dispatcher;
   int builds = 0;
   int disposals = 0;
   StateError? _failure;
+
+  /// The dispatcher the session hands its input driver, which is where
+  /// terminal input enters the binding.
+  InputDispatcher get dispatcher =>
+      _dispatcher ?? binding.inputManager.dispatcher;
 
   void failNextBuild(StateError error) {
     _failure = error;
