@@ -82,7 +82,13 @@ class Select<T> extends StatefulWidget {
   /// Maximum number of visible option rows.
   final int height;
 
-  /// Whether to render scroll-direction arrows in the last column when the list overflows.
+  /// Whether to render scroll-direction arrows in the last column when the
+  /// list overflows.
+  ///
+  /// The up arrow sits on the first visible row and the down arrow on the
+  /// last. A one-row window shows the down arrow while options follow and
+  /// the up arrow otherwise. A one-column list keeps its option text and
+  /// paints no arrow.
   final bool showScrollIndicator;
 
   /// Foreground color of unselected option text. Falls back to
@@ -648,7 +654,10 @@ class RenderSelect<T> extends RenderBox
     // back fewer rows. Painting and the arrows must describe the same window,
     // otherwise a constrained list scrolls with no indication that it did.
     final paintedRows = math.min(height, _visibleRows);
-    final showsScrollIndicator = _showsScrollIndicator(paintedRows);
+    // A one-column box has no cell to spare: the option text is the content
+    // and the arrow only annotates it, so the gutter yields.
+    final showsScrollIndicator =
+        _showsScrollIndicator(paintedRows) && width > 1;
     final usableWidth = showsScrollIndicator ? width - 1 : width;
     for (var row = 0; row < paintedRows; row++) {
       final index = _effectiveScrollOffset + row;
@@ -713,21 +722,19 @@ class RenderSelect<T> extends RenderBox
     // that is broken anyway, at the price of three widgets changing shape.
     if (showsScrollIndicator) {
       final indCol = originX + width - 1;
-      canvas.setCell(
-        Offset(indCol, originY),
-        _effectiveScrollOffset > 0 ? Icons.triangleUp : ' ',
-        _color,
-        rowBg,
-        0,
-      );
-      final lastVisible = _effectiveScrollOffset + paintedRows;
-      canvas.setCell(
-        Offset(indCol, originY + paintedRows - 1),
-        lastVisible < _options.length ? Icons.triangleDown : ' ',
-        _color,
-        rowBg,
-        0,
-      );
+      final lastRow = paintedRows - 1;
+      final hasAbove = _effectiveScrollOffset > 0;
+      final hasBelow = _effectiveScrollOffset + paintedRows < _options.length;
+      // Each gutter cell is written once. A one-row window has a single cell
+      // for both arrows, and the bottom row wins, as in ListView.
+      for (final row in {0, lastRow}) {
+        final glyph = row == lastRow && hasBelow
+            ? Icons.triangleDown
+            : row == 0 && hasAbove
+            ? Icons.triangleUp
+            : ' ';
+        canvas.setCell(Offset(indCol, originY + row), glyph, _color, rowBg, 0);
+      }
     }
   }
 }
