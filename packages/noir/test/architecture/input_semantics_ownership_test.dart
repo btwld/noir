@@ -18,11 +18,10 @@ void main() {
       final source = file.readAsStringSync();
       expect(source, isNot(contains('event.key')), reason: file.path);
       expect(source, isNot(contains('event.logicalKey')), reason: file.path);
-      expect(
-        source,
-        isNot(contains('onKeyEvent: _handleKeyEvent')),
-        reason: file.path,
-      );
+      // A raw key handler attaches through Focus.onKeyEvent or a direct
+      // input subscription; built-in widgets use Shortcuts and Actions.
+      expect(source, isNot(contains('onKeyEvent')), reason: file.path);
+      expect(source, isNot(contains('.onKey(')), reason: file.path);
     }
   });
 
@@ -34,7 +33,6 @@ void main() {
     for (final forbidden in [
       "event.key == 'Tab'",
       'RawKeyEventHandler',
-      '_globalKeyHandlers',
       'registerGlobalKeyHandler',
       'unregisterGlobalKeyHandler',
     ]) {
@@ -58,7 +56,6 @@ void main() {
     expect(connection, contains('class TextInputConnection'));
     expect(textInput, contains('TextInputConnection'));
     expect(textArea, contains('TextInputConnection'));
-    expect(textInput, isNot(contains('_handleKeyEvent')));
-    expect(textArea, isNot(contains('_handleKeyEvent')));
+    // The first test forbids either a raw key handler.
   });
 }

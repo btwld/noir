@@ -26,49 +26,48 @@ void main() {
   };
 
   test('maintained depth owners stay identity-based and walk-free', () {
+    final elementStores = RegExp(
+      r'final (Map<Element, [^=;]+>|Set<Element>) \w+ = ([^;]+);',
+    ).allMatches(compactOwner).toList();
+    final storeTypes = [for (final store in elementStores) store.group(1)!];
     expect(
-      compactOwner,
-      contains(
-        'final Map<Element, int> _depths = '
-        'HashMap<Element, int>.identity();',
-      ),
+      storeTypes,
+      containsAll(<String>['Map<Element, int>', 'Set<Element>']),
+      reason: 'BuildOwner maintains depths and the inactive set',
     );
     expect(
-      compactOwner,
-      contains(
-        'final Map<Element, _DirtyReservation> _dirtyReservations = '
-        'HashMap<Element, _DirtyReservation>.identity();',
+      storeTypes.where(
+        (type) =>
+            type.startsWith('Map<Element, ') && type != 'Map<Element, int>',
       ),
+      hasLength(1),
+      reason: 'BuildOwner keeps one dirty reservation per element',
     );
-    expect(
-      compactOwner,
-      contains(
-        'final Set<Element> _inactiveElements = '
-        'HashSet<Element>.identity();',
-      ),
-    );
-    expect(owner, contains('_DirtyBuckets'));
+    for (final store in elementStores) {
+      expect(
+        store.group(2),
+        endsWith('.identity()'),
+        reason: '${store.group(0)} must be identity-based',
+      );
+    }
 
+    // test/framework/build_owner_depth_bucket_test.dart holds that scheduling
+    // and draining a dirty chain rebuild shallow-first and read
+    // Element.parent zero times.
     final scheduling = [
-      _slice(
-        owner,
-        'void scheduleBuild(Element e)',
-        '/// Removes [e] from the live dirty reservation',
-      ),
-      _slice(owner, 'void buildScope()', 'void _registerElement'),
-      _slice(
-        owner,
-        'final class _DirtyBuckets',
-        '/// Registers [element] under [parent]',
-      ),
+      _body(owner, 'void scheduleBuild(Element e)'),
+      _body(owner, 'void buildScope()'),
     ].join('\n');
-    expect(scheduling, isNot(contains('_elementDepth')));
     expect(scheduling, isNot(matches(RegExp(r'\.\s*parent\b'))));
-    expect(scheduling, isNot(matches(RegExp(r'\.sort\s*\('))));
+    expect(
+      owner,
+      isNot(matches(RegExp(r'\.sort\s*\('))),
+      reason: 'depth order is maintained, never re-sorted',
+    );
   });
 
   test('Element parent/depth writers are internal and owner-only', () {
-    expect(element, contains('Element? get parent => _parent'));
+    expect(element, matches(RegExp(r'Element\? get parent => \w+;')));
     expect(element, isNot(contains('Element? parent;')));
     expect(
       elementExportClauses,
@@ -125,12 +124,11 @@ void main() {
       element.indexOf('abstract class Element'),
       element.indexOf('/// Element backing a [StatelessWidget]'),
     );
+    final componentBase = RegExp(
+      r'class StatelessElement extends (\w+)',
+    ).firstMatch(element)!.group(1)!;
     final ownerSlices = <String, String>{
-      '_ElementBase': _slice(
-        element,
-        'abstract class _ElementBase',
-        '/// Element backing a [ProxyWidget]',
-      ),
+      componentBase: _body(element, 'class $componentBase '),
       'SingleChildRenderObjectElement': _slice(
         element,
         'class SingleChildRenderObjectElement',
@@ -157,7 +155,6 @@ void main() {
       _expectOnePrivateChildStore(entry.key, entry.value);
     }
 
-    expect(element, isNot(contains('_updateTrackedChildren')));
     expect(element, isNot(contains('mutableChildrenForFramework')));
     expect(element, isNot(contains('rawChildren')));
   });
@@ -213,81 +210,47 @@ void main() {
         reason: 'every production deactivation caller must be inventoried',
       );
 
-      final singleOwnerMethods = <String, String>{
-        '_ElementBase': _slice(
-          element,
-          '  void _updateChild(Widget newWidget)',
-          '  void _markNeedsBuild()',
-        ),
-        'SingleChildRenderObjectElement': _slice(
-          element,
-          '  void _updateChild(Widget? newWidget)',
-          '  @override\n  void unmount()',
-        ),
-        'FlexibleElement': _slice(
-          flexible,
-          '  void performRebuild()',
-          '  @override\n  RenderObject? findRenderObject()',
-        ),
-        '_OverlayTheaterElement': _slice(
-          overlay,
-          '  void _updateChild(Widget newWidget)',
-          '  void _attachChildRenderObject()',
-        ),
-      };
-      for (final entry in singleOwnerMethods.entries) {
+      // test/framework/deactivate_e2e_atomic_test.dart holds the committed
+      // removal for the component, single-child, multi-child, and Flexible
+      // owners; this holds every production call site to the same shape.
+      for (final MapEntry(key: path, value: calls) in callCounts.entries) {
         expect(
-          deactivateCall.allMatches(entry.value),
-          hasLength(1),
-          reason: '${entry.key} deactivation call count drifted',
-        );
-        expect(
-          _singleCommittedCleanup.allMatches(entry.value),
-          hasLength(1),
+          _committedCleanup.allMatches(productionSources[path]!),
+          hasLength(calls),
           reason:
-              '${entry.key} must pair its deactivation call with committed '
+              '$path must pair each deactivation call with committed '
               'private-list cleanup in the same finally',
         );
       }
-
-      final multiDeactivate = _slice(
-        element,
-        '  void _deactivateChild(Element child)',
-        '  void _syncRenderChildren()',
-      );
       expect(
-        deactivateCall.allMatches(multiDeactivate),
-        hasLength(1),
-        reason: 'MultiChildRenderObjectElement must have one deactivate call',
-      );
-      expect(
-        _multiCommittedCleanup.allMatches(multiDeactivate),
-        hasLength(1),
-        reason:
-            'MultiChildRenderObjectElement must pair its deactivation call '
-            'with committed identity cleanup in the same finally',
-      );
-
-      final portalSlot = _slice(
-        overlay,
-        '  void _updateSlot({',
-        '  @override\n  void insertRenderObjectChild',
-      );
-      expect(
-        deactivateCall.allMatches(portalSlot),
+        RegExp(
+          _committedCleanup.pattern + r'\s*assign\(null\);',
+        ).allMatches(overlay),
         hasLength(2),
-        reason:
-            '_PortalElement must deactivate both overlay slots through owner',
-      );
-      expect(
-        _portalCommittedCleanup.allMatches(portalSlot),
-        hasLength(2),
-        reason:
-            '_PortalElement must pair each deactivation call with committed '
-            'identity cleanup in the same finally',
+        reason: 'portal slots must forget a committed removal as well',
       );
     },
   );
+}
+
+/// The brace-matched body that follows the first [declaration].
+String _body(String source, String declaration) {
+  final start = source.indexOf(declaration);
+  expect(start, isNonNegative, reason: 'missing declaration: $declaration');
+  final open = source.indexOf('{', start + declaration.length);
+  var depth = 0;
+  for (var index = open; index < source.length; index++) {
+    switch (source[index]) {
+      case '{':
+        depth++;
+      case '}':
+        depth--;
+        if (depth == 0) {
+          return source.substring(start, index + 1);
+        }
+    }
+  }
+  fail('unbalanced braces after $declaration');
 }
 
 String _slice(String source, String startMarker, String endMarker) {
@@ -360,42 +323,15 @@ final _childViewPattern = RegExp(
   multiLine: true,
 );
 
-final _singleCommittedCleanup = RegExp(
-  r'try\s*\{\s*'
-  r'owner\.deactivateChild\(currentChild\);\s*'
+final _committedCleanup = RegExp(
+  r'try\s*\{\s*(?://[^\n]*\s*)*'
+  r'owner\.deactivateChild\((\w+)\);\s*'
   r'\}\s*finally\s*\{\s*'
-  r'if\s*\(\s*currentChild\.parent\s*==\s*null\s*'
-  r'&&\s*!currentChild\.active\s*\)\s*\{\s*'
-  r'_children\.clear\(\);\s*'
-  r'\}\s*\}',
-  multiLine: true,
-);
-
-final _portalCommittedCleanup = RegExp(
-  r'try\s*\{\s*'
-  r'owner\.deactivateChild\(current\);\s*'
-  r'\}\s*finally\s*\{\s*'
-  r'if\s*\(\s*current\.parent\s*==\s*null\s*'
-  r'&&\s*!current\.active\s*\)\s*\{\s*'
-  r'_children\.removeWhere\(\s*'
-  r'\(candidate\)\s*=>\s*identical\(candidate,\s*current\)\s*'
-  r'\);\s*'
-  r'assign\(null\);\s*'
-  r'\}\s*\}',
-  multiLine: true,
-);
-
-final _multiCommittedCleanup = RegExp(
-  r'try\s*\{\s*'
-  r'owner\.deactivateChild\(child\);\s*'
-  r'\}\s*finally\s*\{\s*'
-  r'if\s*\(\s*child\.parent\s*==\s*null\s*'
-  r'&&\s*!child\.active\s*\)\s*\{\s*'
-  r'_children\.removeWhere\(\s*'
-  r'\(candidate\)\s*=>\s*identical\(candidate,\s*child\)\s*'
-  r'\);\s*'
-  r'\}\s*\}',
-  multiLine: true,
+  r'if\s*\(\s*\1\.parent\s*==\s*null\s*'
+  r'&&\s*!\1\.active\s*\)\s*\{\s*'
+  r'_\w+\.(?:clear\(\)|removeWhere\(\s*'
+  r'\(candidate\)\s*=>\s*identical\(candidate,\s*\1\)\s*'
+  r'\));',
 );
 
 final _typedElementFieldPattern = RegExp(

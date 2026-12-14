@@ -4,6 +4,32 @@ import 'package:test/test.dart';
 import '../helpers/tui_test_app.dart';
 
 void main() {
+  test('a disposed FocusManager stops routing keys to the focused node', () {
+    final node = FocusNode();
+    final keys = <String>[];
+    final app = createTuiTestApp(
+      Focus(
+        focusNode: node,
+        onKeyEvent: (_, event) {
+          if (event.isPress) keys.add(event.character ?? '');
+          return KeyEventResult.handled;
+        },
+        child: const SizedBox(width: 1, height: 1),
+      ),
+    );
+    addTearDown(() {
+      app.dispose();
+      node.dispose();
+    });
+    node.requestFocus();
+
+    app.mockInput.typeText('a');
+    app.binding.buildOwner.focusManager.dispose();
+    app.mockInput.typeText('b');
+
+    expect(keys, ['a']);
+  });
+
   test('a focus-loss callback can reattach the node during detach', () {
     final node = FocusNode();
     final key = GlobalKey();

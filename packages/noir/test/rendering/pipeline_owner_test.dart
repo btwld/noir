@@ -392,6 +392,22 @@ void main() {
     expect(ownerB.debugNeedsPaint, isFalse);
   });
 
+  test(
+    'scheduleLayout rejects a foreign node before disposed-owner return',
+    () {
+      final ownerA = PipelineOwner();
+      final ownerB = PipelineOwner()..dispose();
+      final foreign = _ProbeRenderBox()..attach(ownerA);
+      final dirty = foreign.debugNeedsLayout;
+
+      expect(() => ownerB.scheduleLayout(foreign), throwsStateError);
+
+      expect(foreign.pipelineOwner, same(ownerA));
+      expect(foreign.debugNeedsLayout, dirty);
+      expect(ownerB.debugNeedsLayout, isFalse);
+    },
+  );
+
   test('attach rejects a foreign owner without changing either owner', () {
     var updatesA = 0;
     var updatesB = 0;
