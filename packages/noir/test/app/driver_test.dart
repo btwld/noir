@@ -5,6 +5,7 @@ import 'package:noir/noir.dart';
 import 'package:noir/noir_low_level.dart';
 import 'package:noir/src/app/app.dart' show mountTuiAppForTesting;
 import 'package:noir/src/app/driver.dart';
+import 'package:noir/src/core/buffer.dart' show debugResolveBufferCharacters;
 import 'package:noir_driver/noir_driver.dart';
 import 'package:test/test.dart';
 
@@ -88,32 +89,20 @@ void main() {
           .cast<Map<String, Object?>>();
       expect(rows, hasLength(5));
       for (var y = 0; y < 5; y++) {
-        expect(
-          (rows[y]['chars']! as List<Object?>).cast<String>(),
-          <String>[for (var x = 0; x < 20; x++) expected.getChar(x, y)],
-          reason: 'row $y characters',
-        );
-        expect(
-          (rows[y]['fg']! as List<Object?>).cast<String>(),
-          <String>[
-            for (var x = 0; x < 20; x++)
-              expected.getForegroundColor(x, y).toHex(),
-          ],
-          reason: 'row $y foregrounds',
-        );
-        expect(
-          (rows[y]['bg']! as List<Object?>).cast<String>(),
-          <String>[
-            for (var x = 0; x < 20; x++)
-              expected.getBackgroundColor(x, y).toHex(),
-          ],
-          reason: 'row $y backgrounds',
-        );
-        expect(
-          (rows[y]['attrs']! as List<Object?>).cast<int>(),
-          <int>[for (var x = 0; x < 20; x++) expected.getCell(x, y).attributes],
-          reason: 'row $y attributes',
-        );
+        expect((rows[y]['chars']! as List<Object?>).cast<String>(), <String>[
+          for (var x = 0; x < 20; x++) expected.getChar(x, y),
+        ], reason: 'row $y characters');
+        expect((rows[y]['fg']! as List<Object?>).cast<String>(), <String>[
+          for (var x = 0; x < 20; x++)
+            expected.getForegroundColor(x, y).toHex(),
+        ], reason: 'row $y foregrounds');
+        expect((rows[y]['bg']! as List<Object?>).cast<String>(), <String>[
+          for (var x = 0; x < 20; x++)
+            expected.getBackgroundColor(x, y).toHex(),
+        ], reason: 'row $y backgrounds');
+        expect((rows[y]['attrs']! as List<Object?>).cast<int>(), <int>[
+          for (var x = 0; x < 20; x++) expected.getCell(x, y).attributes,
+        ], reason: 'row $y attributes');
         expect(rows[y]['links'], <String?>[
           for (var x = 0; x < 20; x++) null,
         ], reason: 'row $y links');
@@ -531,6 +520,44 @@ void main() {
 
       host.binding.debugFlushFrame();
       expect(host.info()['frames'], 1);
+    });
+
+    test('frames are presented without serializing them', () async {
+      final host = DriverHost.create(width: 12, height: 2);
+      addTearDown(host.dispose);
+      final renderer = host.binding.renderer!;
+      // Only a native render copies a frame into the current buffer, and it
+      // is also what appends the frame's bytes to the non-terminal sink,
+      // which keeps every byte until the renderer is destroyed.
+      String rendered() =>
+          debugResolveBufferCharacters(renderer.debugCurrentBuffer);
+
+      host.binding.runApp(const _Counter());
+      await host.waitStable();
+      expect(host.info()['frames'], 1);
+      expect(host.capture()['lines'], <String>['count 0', '']);
+      expect(rendered(), isNot(contains('count')));
+
+      for (var press = 1; press <= 3; press++) {
+        host.sendBytes(base64Encode(utf8.encode('\x1b[A')));
+        await host.waitStable();
+        expect(host.info()['frames'], press + 1);
+        expect(host.capture()['lines'], <String>['count $press', '']);
+      }
+
+      host.resize(20, 3);
+      host.binding.debugFlushFrame();
+      expect(host.info()['frames'], 5);
+      final resized = host.capture(format: DriverCaptureFormat.cells);
+      expect(resized['width'], 20);
+      expect(resized['lines'], <String>['count 3', '', '']);
+      expect(
+        ((resized['rows']! as List<Object?>).first!
+            as Map<String, Object?>)['chars'],
+        hasLength(20),
+      );
+      expect(rendered(), isNot(contains('count')));
+      expect(host.debugImageFrame, isNull, reason: 'no image was shown');
     });
 
     test('waitStable resolves once the scheduler goes quiet', () async {

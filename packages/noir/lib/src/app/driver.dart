@@ -93,9 +93,12 @@ final class DriverHost {
 
   /// Builds a headless binding painting into a non-terminal testing renderer.
   ///
-  /// The testing sink emits no terminal control sequences, so a driven app
-  /// leaves the stdio it inherited untouched. The renderer is injected rather
-  /// than owned by the binding's session, so this host disposes it.
+  /// The binding presents each frame through its end-of-frame callback rather
+  /// than a native render, so the renderer only lends its cell buffer: it
+  /// writes nothing to the stdio the app inherited, and its non-terminal sink,
+  /// which keeps every byte until the renderer is destroyed, stays empty for
+  /// the whole session. The renderer is injected rather than owned by the
+  /// binding's session, so this host disposes it.
   factory DriverHost.create({
     required int width,
     required int height,
@@ -104,13 +107,15 @@ final class DriverHost {
     final renderer = Renderer.create(width, height, testing: true)
       ..setAutoFlush(false);
     try {
-      final binding = TuiBinding(
+      // Frames run from scheduler timers, never before this returns.
+      late final DriverHost host;
+      final binding = createDriveTuiBinding(
         width: width,
         height: height,
-        headless: true,
         renderer: renderer,
+        endFrame: (painted) => host._present(painted),
       );
-      return DriverHost._(
+      return host = DriverHost._(
         binding: binding,
         renderer: renderer,
         // Never started: a driven process has no terminal stdin to lease. It
@@ -145,6 +150,10 @@ final class DriverHost {
   final StdinInputDriver _inputDriver;
   final void Function(int exitCode) _exitProcess;
   Timer? _keepAlive;
+
+  /// A renderer of its own for the last presented frame when that frame
+  /// showed an image, and null otherwise. See [_present].
+  Renderer? _imageFrame;
   bool _disposed = false;
   bool _exiting = false;
   int _exitStatus = 0;
@@ -179,7 +188,7 @@ final class DriverHost {
   /// Reports the emulated terminal size and the frames painted so far.
   Map<String, Object?> info() {
     _checkNotDisposed();
-    final buffer = _renderer.debugCurrentBuffer;
+    final buffer = _presentedFrame;
     return <String, Object?>{
       'type': 'Success',
       'driveMode': true,
@@ -199,7 +208,7 @@ final class DriverHost {
   }) {
     _checkNotDisposed();
     final withCells = format == DriverCaptureFormat.cells;
-    final buffer = _renderer.debugCurrentBuffer;
+    final buffer = _presentedFrame;
     final direct = buffer.getDirectAccess();
     final lines = <String>[];
     final rows = <Map<String, Object?>>[];
@@ -310,7 +319,7 @@ final class DriverHost {
   }
 
   Map<RenderObject, Offset> _visibleHitPoints() {
-    final buffer = _renderer.debugCurrentBuffer;
+    final buffer = _presentedFrame;
     final visibleCells = HashMap<RenderObject, List<Offset>>.identity();
     for (var y = 0; y < buffer.height; y++) {
       for (var x = 0; x < buffer.width; x++) {
@@ -400,7 +409,10 @@ final class DriverHost {
       );
     }
     _binding.handleResize(width, height);
-    final buffer = _renderer.debugCurrentBuffer;
+    // A presented image frame keeps the old size until the repaint replaces
+    // it; report the resized frame, as a frame without an image does.
+    _releaseImageFrame();
+    final buffer = _presentedFrame;
     return <String, Object?>{
       'type': 'Success',
       'width': buffer.width,
@@ -467,8 +479,61 @@ final class DriverHost {
     failures
       ..attempt(_inputDriver.stop)
       ..attempt(_binding.dispose)
+      ..attempt(_releaseImageFrame)
       ..attempt(_renderer.dispose)
       ..rethrowFirst();
+  }
+
+  /// The renderer holding the last presented image frame, if any.
+  @visibleForTesting
+  Renderer? get debugImageFrame => _imageFrame;
+
+  /// The last frame the binding painted, or the blank frame before the first.
+  ///
+  /// Drive mode presents a frame by leaving it in the renderer's frame
+  /// buffer, which nothing clears until the next frame that paints. Captures
+  /// run between frames, never during one, so they read a whole frame. A
+  /// frame that showed an image is read from its own renderer instead.
+  Buffer get _presentedFrame =>
+      _imageFrame?.debugCurrentBuffer ?? _renderer.nextBuffer;
+
+  /// Presents the frame the binding just [painted], if it painted one.
+  ///
+  /// An image placement turns into the block cells a capture shows only
+  /// inside a native render, and each render appends the frame's bytes to
+  /// its renderer's non-terminal sink, which keeps them until the renderer is
+  /// destroyed. So a frame that shows an image is copied into a renderer of
+  /// its own and rendered there once, and that renderer is destroyed when the
+  /// next frame is presented: at most one frame's bytes are ever held.
+  void _present(Buffer? painted) {
+    if (painted == null) {
+      // Nothing repainted; the last presented frame still stands.
+      return;
+    }
+    _releaseImageFrame();
+    if (!_showsImage(painted)) {
+      return;
+    }
+    final frame = Renderer.create(painted.width, painted.height, testing: true)
+      ..setAutoFlush(false);
+    try {
+      frame.nextBuffer.drawFrameBuffer(painted, 0, 0, 0, 0, 0, 0);
+      frame.render(force: true);
+    } on Object catch (error, stackTrace) {
+      try {
+        frame.dispose();
+      } on Object {
+        // The presentation failure remains primary after rollback.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    _imageFrame = frame;
+  }
+
+  void _releaseImageFrame() {
+    final frame = _imageFrame;
+    _imageFrame = null;
+    frame?.dispose();
   }
 
   Map<String, Object?> _stability({required bool stable}) => <String, Object?>{
@@ -503,6 +568,23 @@ final class DriverHost {
     }
   }
 }
+
+/// Whether [frame] holds a cell of an image placement.
+///
+/// OpenTUI tags such a cell's character word with the image flag in its two
+/// high bits until a native render materializes it.
+bool _showsImage(Buffer frame) {
+  final cells = frame.getDirectAccess();
+  for (var index = 0; index < cells.length; index++) {
+    if (cells.getEncodedCellAt(index) & _charTypeMask == _imageCharFlag) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const int _charTypeMask = 0xC0000000;
+const int _imageCharFlag = 0x40000000;
 
 const String _driveModeKey = 'NOIR_DRIVE';
 const String _driveModeSizeKey = 'NOIR_DRIVE_SIZE';

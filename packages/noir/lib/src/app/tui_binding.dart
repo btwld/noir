@@ -115,6 +115,28 @@ TuiBinding createInlineTuiBinding({
   clearColor: Color.transparent,
 );
 
+/// Builds the headless binding drive mode paints through.
+///
+/// [endFrame] runs last in every completed frame, in place of a native
+/// render, exactly as it does for [createInlineTuiBinding]. The borrowed
+/// [renderer] therefore never serializes a frame, and its non-terminal sink,
+/// which keeps every byte until the renderer is destroyed, stays empty however
+/// long a driven app runs. A painted frame stays in [Renderer.nextBuffer]
+/// until the next frame that paints clears it, so that is where it is read.
+@internal
+TuiBinding createDriveTuiBinding({
+  required int width,
+  required int height,
+  required Renderer renderer,
+  required void Function(Buffer? painted) endFrame,
+}) => TuiBinding._(
+  width: width,
+  height: height,
+  headless: true,
+  renderer: renderer,
+  endFrame: endFrame,
+);
+
 /// Owns the app lifecycle graph for an OpenTUI widget tree.
 final class TuiBinding {
   /// Builds the lifecycle graph; an injected [renderer] remains borrowed,
@@ -486,7 +508,10 @@ final class TuiBinding {
   @visibleForTesting
   bool get debugHasScheduledFrame => _scheduler.hasScheduledFrame;
 
-  /// Frames this binding has painted and rendered since construction.
+  /// Frames this binding has painted and presented since construction.
+  ///
+  /// A frame is presented by a native render, or by the host's end-of-frame
+  /// callback when the binding was built with one.
   ///
   /// Deliberate: a headless renderer paints without any observable side
   /// effect, so drive mode and integration tests need a repaint signal that
