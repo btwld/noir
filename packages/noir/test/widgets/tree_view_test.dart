@@ -289,10 +289,11 @@ void main() {
 
           controller.select('root');
           await _settle(app);
-          expect(selections, [
-            'child',
-            'root',
-          ], reason: 'external controller changes do not report as user input');
+          expect(
+            selections,
+            ['child', 'root'],
+            reason: 'external controller changes do not report as user input',
+          );
         } finally {
           app.dispose();
           controller.dispose();

@@ -90,20 +90,32 @@ void main() {
           .cast<Map<String, Object?>>();
       expect(rows, hasLength(5));
       for (var y = 0; y < 5; y++) {
-        expect((rows[y]['chars']! as List<Object?>).cast<String>(), <String>[
-          for (var x = 0; x < 20; x++) expected.getChar(x, y),
-        ], reason: 'row $y characters');
-        expect((rows[y]['fg']! as List<Object?>).cast<String>(), <String>[
-          for (var x = 0; x < 20; x++)
-            expected.getForegroundColor(x, y).toHex(),
-        ], reason: 'row $y foregrounds');
-        expect((rows[y]['bg']! as List<Object?>).cast<String>(), <String>[
-          for (var x = 0; x < 20; x++)
-            expected.getBackgroundColor(x, y).toHex(),
-        ], reason: 'row $y backgrounds');
-        expect((rows[y]['attrs']! as List<Object?>).cast<int>(), <int>[
-          for (var x = 0; x < 20; x++) expected.getCell(x, y).attributes,
-        ], reason: 'row $y attributes');
+        expect(
+          (rows[y]['chars']! as List<Object?>).cast<String>(),
+          <String>[for (var x = 0; x < 20; x++) expected.getChar(x, y)],
+          reason: 'row $y characters',
+        );
+        expect(
+          (rows[y]['fg']! as List<Object?>).cast<String>(),
+          <String>[
+            for (var x = 0; x < 20; x++)
+              expected.getForegroundColor(x, y).toHex(),
+          ],
+          reason: 'row $y foregrounds',
+        );
+        expect(
+          (rows[y]['bg']! as List<Object?>).cast<String>(),
+          <String>[
+            for (var x = 0; x < 20; x++)
+              expected.getBackgroundColor(x, y).toHex(),
+          ],
+          reason: 'row $y backgrounds',
+        );
+        expect(
+          (rows[y]['attrs']! as List<Object?>).cast<int>(),
+          <int>[for (var x = 0; x < 20; x++) expected.getCell(x, y).attributes],
+          reason: 'row $y attributes',
+        );
         expect(rows[y]['links'], <String?>[
           for (var x = 0; x < 20; x++) null,
         ], reason: 'row $y links');
