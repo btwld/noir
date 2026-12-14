@@ -391,7 +391,7 @@ class _Thrower extends RenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderThrower(fail, error);
+      _RenderThrower(error, fail: fail);
 
   @override
   void updateRenderObject(BuildContext context, _RenderThrower renderObject) {
@@ -400,7 +400,7 @@ class _Thrower extends RenderObjectWidget {
 }
 
 class _RenderThrower extends RenderBox {
-  _RenderThrower(this._fail, this.error);
+  _RenderThrower(this.error, {required bool fail}) : _fail = fail;
 
   final StateError error;
   bool _fail;
