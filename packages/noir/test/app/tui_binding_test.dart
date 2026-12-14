@@ -97,6 +97,58 @@ void main() {
     }
   });
 
+  test(
+    'a rebuild requested outside input schedules the frame that runs it',
+    () {
+      final key = GlobalKey<_BuildProbeState>();
+      final binding = TuiBinding(width: 5, height: 2, headless: true)
+        ..runApp(_BuildProbe(key: key));
+      addTearDown(binding.dispose);
+      binding.debugFlushFrame();
+      expect(binding.debugHasScheduledFrame, isFalse);
+
+      key.currentState!.rebuild();
+
+      expect(binding.debugHasScheduledFrame, isTrue);
+      binding.debugFlushFrame();
+      expect(key.currentState!.buildCount, 2);
+      expect(binding.debugHasScheduledFrame, isFalse);
+    },
+  );
+
+  test('every dispatched input event schedules a frame', () {
+    final binding = TuiBinding(width: 5, height: 2, headless: true)
+      ..runApp(const Text('idle'));
+    addTearDown(binding.dispose);
+    final dispatches = <String, void Function()>{
+      'key': () => binding.inputManager.dispatchKey(
+        KeyEvent(
+          logicalKey: LogicalKeyboardKey.keyA,
+          keyCode: 97,
+          character: 'a',
+        ),
+      ),
+      'mouse': () => binding.inputManager.dispatchMouse(
+        MouseEvent(
+          type: MouseEventType.move,
+          button: MouseButton.left,
+          x: 1,
+          y: 1,
+        ),
+      ),
+      'paste': () => binding.inputManager.dispatchPaste(PasteEvent('p')),
+    };
+
+    for (final MapEntry(key: kind, value: dispatch) in dispatches.entries) {
+      binding.debugFlushFrame();
+      expect(binding.debugHasScheduledFrame, isFalse, reason: kind);
+
+      dispatch();
+
+      expect(binding.debugHasScheduledFrame, isTrue, reason: kind);
+    }
+  });
+
   test('binding rejects a second root mount', () {
     final firstDisposals = <String>[];
     final binding = TuiBinding(headless: true)
@@ -192,6 +244,23 @@ void main() {
 
     expect(() => binding.handleResize(9, 4), returnsNormally);
     expect(binding.debugHasScheduledFrame, isFalse);
+  });
+
+  test('handleResize while the binding disposes changes nothing', () {
+    final renderer = Renderer.create(5, 2, testing: true);
+    addTearDown(renderer.dispose);
+    late final TuiBinding binding;
+    binding = TuiBinding(
+      width: 5,
+      height: 2,
+      headless: true,
+      renderer: renderer,
+    )..runApp(_DisposeProbe(onDispose: () => binding.handleResize(9, 4)));
+
+    binding.dispose();
+
+    expect(renderer.nextBuffer.width, 5);
+    expect(renderer.nextBuffer.height, 2);
   });
 }
 
@@ -304,6 +373,8 @@ class _BuildProbe extends StatefulWidget {
 
 class _BuildProbeState extends State<_BuildProbe> {
   int buildCount = 0;
+
+  void rebuild() => setState(() {});
 
   @override
   Widget build(BuildContext context) {

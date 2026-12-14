@@ -1,5 +1,7 @@
 import 'package:noir/src/core/renderer.dart';
 import 'package:noir/src/ffi/bindings.dart';
+import 'package:noir/src/ffi/native_symbols.dart';
+import 'package:noir/src/ffi/types.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -46,6 +48,28 @@ void main() {
         );
       });
     }
+  });
+
+  group('OpenTuiBindings', () {
+    test('rejects dimensions before calling the native layer', () {
+      final native = _RecordingNativeSymbols();
+      final bindings = OpenTuiBindings.fromNativeSymbols(native);
+
+      expect(
+        () => bindings.createRenderer(0, 1, testing: true),
+        _throwsInvalidDimension('width', 0),
+      );
+      expect(
+        () => bindings.resizeRenderer(RendererHandle.fromNative(1), 1, 0),
+        _throwsInvalidDimension('height', 0),
+      );
+      expect(native.calls, isEmpty);
+
+      bindings
+        ..createRenderer(2, 1, testing: true)
+        ..resizeRenderer(RendererHandle.fromNative(1), 3, 1);
+      expect(native.calls, [#createRenderer, #resizeRenderer]);
+    });
   });
 
   group('Renderer.resize', () {
@@ -97,3 +121,17 @@ Matcher _throwsInvalidDimension(String name, int value) => throwsA(
       .having((error) => error.invalidValue, 'invalidValue', value)
       .having((error) => error.message, 'message', 'must be greater than zero'),
 );
+
+/// Records which native symbols the bindings reach.
+final class _RecordingNativeSymbols implements OpenTuiNativeSymbols {
+  final List<Symbol> calls = <Symbol>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    calls.add(invocation.memberName);
+    return switch (invocation.memberName) {
+      #createRenderer => 1,
+      _ => null,
+    };
+  }
+}

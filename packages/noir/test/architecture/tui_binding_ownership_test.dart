@@ -13,22 +13,10 @@ void main() {
     expect(body, contains('RenderView'));
     expect(body, contains('TerminalSession'));
     expect(body, contains('WidgetInspectorService'));
-    expect(
-      body,
-      contains('_inputDispatcher.setEventDispatch(_scheduler.scheduleFrame)'),
-    );
-    expect(body, contains('_owner.pipelineOwner.flushLayout'));
-    expect(body, contains('_owner.pipelineOwner.flushPaint'));
-    expect(body, contains('void _drawFrame(Duration timestamp)'));
-    expect(
-      body,
-      matches(
-        RegExp(
-          r'void handleResize\(int width, int height\) \{\s*'
-          r'if \(_disposed \|\| _disposing\) \{\s*return;\s*\}',
-        ),
-      ),
-    );
+    expect(body, contains('.pipelineOwner.flushLayout('));
+    expect(body, contains('.pipelineOwner.flushPaint('));
+    // Frame wiring and the resize guard are behavior, held by
+    // test/app/tui_binding_test.dart.
   });
 
   test('TuiApp is the narrow owning facade returned by runTuiApp', () {
@@ -36,10 +24,25 @@ void main() {
     final body = _classBody(source, 'TuiApp');
 
     expect(source, contains('TuiApp runTuiApp('));
-    expect(source, contains('final handle = TuiApp._(binding, '));
-    expect(body, contains('TuiApp._(this._binding, this._exitCodeSink)'));
-    expect(body, contains('final TuiBinding _binding'));
-    expect(body, contains('final Set<InputSubscription> _subscriptions'));
+    expect(
+      RegExp(
+        r'^\s*(?:const\s+)?(?:factory\s+)?TuiApp(?:\.[A-Za-z]\w*)?\(',
+        multiLine: true,
+      ).allMatches(body),
+      isEmpty,
+      reason: 'TuiApp has no public constructor; runTuiApp builds it.',
+    );
+    expect(
+      RegExp(r'^  final TuiBinding \w+;$', multiLine: true).allMatches(body),
+      hasLength(1),
+    );
+    expect(
+      RegExp(
+        r'^  final Set<InputSubscription> \w+ =',
+        multiLine: true,
+      ).allMatches(body),
+      hasLength(1),
+    );
     expect(body, contains('bool get isHeadless'));
     expect(body, contains('VoidCallback onKey'));
     expect(body, contains('VoidCallback onMouse'));
@@ -52,7 +55,7 @@ void main() {
       expect(
         body,
         contains(
-          '_binding.inputManager.$registration(handler, '
+          '.inputManager.$registration(handler, '
           'priority: InputPriority.app)',
         ),
         reason: '$registration must retain app-priority dispatch.',
@@ -75,8 +78,6 @@ void main() {
       'InputDispatcher',
       'RenderView',
       'Element?',
-      '_root',
-      '_drawFrame',
       'WidgetInspectorService',
       'pipelineOwner',
       'flushLayout',

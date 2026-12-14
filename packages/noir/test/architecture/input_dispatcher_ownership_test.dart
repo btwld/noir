@@ -10,33 +10,50 @@ void main() {
 
     expect(source, contains('final class InputDispatcher'));
     expect(source, contains('extension InputManagerKernelAccess'));
-    expect(dispatcherBody, contains('_keyByPriority'));
-    expect(dispatcherBody, contains('_mouseByPriority'));
-    expect(dispatcherBody, contains('_pasteByPriority'));
-    expect(dispatcherBody, contains('_afterEvent'));
+    final dispatcherFields = _fieldTypes(dispatcherBody);
+    for (final handler in <String>[
+      'KeyEventHandler',
+      'MouseEventHandler',
+      'PasteEventHandler',
+    ]) {
+      expect(
+        dispatcherFields.where((type) => type.contains('<$handler>')),
+        hasLength(1),
+        reason: 'InputDispatcher owns the one $handler registry',
+      );
+    }
+    expect(
+      dispatcherFields,
+      contains('VoidCallback?'),
+      reason: 'InputDispatcher owns the after-event hook',
+    );
 
+    expect(
+      _fieldTypes(managerBody),
+      <String>['InputDispatcher'],
+      reason: 'InputManager is a facade over one dispatcher and owns no state',
+    );
     expect(managerBody, isNot(contains('SplayTreeMap')));
-    expect(managerBody, isNot(contains('_keyByPriority')));
-    expect(managerBody, isNot(contains('_mouseByPriority')));
-    expect(managerBody, isNot(contains('_pasteByPriority')));
-    expect(managerBody, isNot(contains('_afterEvent')));
     expect(managerBody, isNot(contains('processKeyEvent')));
     expect(managerBody, isNot(contains('processMouseEvent')));
     expect(managerBody, isNot(contains('processPasteEvent')));
   });
 
   test('TuiBinding schedules frames through InputDispatcher', () {
-    final bindingSource = File(
-      'lib/src/app/tui_binding.dart',
-    ).readAsStringSync();
+    final source = File('lib/src/core/input.dart').readAsStringSync();
     final appSource = File('lib/src/app/app.dart').readAsStringSync();
 
+    // test/app/tui_binding_test.dart holds that every dispatched event
+    // schedules a frame; only the dispatcher can be told to.
     expect(
-      bindingSource,
-      contains('_inputDispatcher.setEventDispatch(_scheduler.scheduleFrame)'),
+      _classBody(source, 'InputDispatcher'),
+      contains('void setEventDispatch('),
     );
-    expect(bindingSource, isNot(contains('_inputManager.setEventDispatch')));
-    expect(appSource, isNot(contains('_inputManager.setEventDispatch')));
+    expect(
+      _classBody(source, 'InputManager'),
+      isNot(contains('setEventDispatch')),
+    );
+    expect(appSource, isNot(contains('setEventDispatch')));
   });
 
   test('stdin and terminal session use InputDispatcher, not InputManager', () {
@@ -48,7 +65,10 @@ void main() {
     ).readAsStringSync();
 
     expect(stdinSource, contains('StdinInputDriver('));
-    expect(stdinSource, contains('this._inputDispatcher'));
+    expect(
+      _fieldTypes(_classBody(stdinSource, 'StdinInputDriver')),
+      contains('InputDispatcher'),
+    );
     expect(stdinSource, contains('void dispatchTo(InputDispatcher'));
     expect(stdinSource, isNot(contains('void dispatchTo(InputManager')));
     expect(
@@ -113,6 +133,16 @@ void main() {
     }
   });
 }
+
+/// The declared types of the fields of a class body, in declaration order.
+List<String> _fieldTypes(String classBody) => [
+  for (final match in RegExp(
+    r'^  (?:late\s+)?(?:final\s+)?([A-Za-z_][\w<>?, ]*?)\s+'
+    r'[A-Za-z_]\w*\s*(?:=(?!>)|;)',
+    multiLine: true,
+  ).allMatches(classBody))
+    match.group(1)!,
+];
 
 String _classBody(String source, String className) {
   final classIndex = source.indexOf('class $className');

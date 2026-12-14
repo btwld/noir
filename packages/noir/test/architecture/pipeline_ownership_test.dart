@@ -7,8 +7,8 @@ void main() {
     final source = File('lib/src/app/tui_binding.dart').readAsStringSync();
     final appSource = File('lib/src/app/app.dart').readAsStringSync();
 
-    expect(source, contains('_owner.pipelineOwner.flushLayout'));
-    expect(source, contains('_owner.pipelineOwner.flushPaint'));
+    expect(source, contains('.pipelineOwner.flushLayout('));
+    expect(source, contains('.pipelineOwner.flushPaint('));
     expect(source, isNot(contains('renderObject.layout(')));
     expect(source, isNot(contains('renderObject.paint(')));
     expect(appSource, isNot(contains('pipelineOwner')));
@@ -38,7 +38,7 @@ void main() {
       'lib/src/rendering/object.dart',
     ).readAsStringSync();
 
-    expect(bindingSource, contains('_owner.pipelineOwner.flushPaint'));
+    expect(bindingSource, contains('.pipelineOwner.flushPaint('));
     expect(bindingSource, contains('commitTuiCanvas'));
     expect(bindingSource, contains('PaintingContext'));
     expect(objectSource, contains('TuiCanvas'));
@@ -47,13 +47,10 @@ void main() {
 
   test('RenderObjectElement delegates invalidation to render setters', () {
     final source = File('lib/src/framework/element.dart').readAsStringSync();
-    const classStartMarker = 'class RenderObjectElement extends Element {';
-    const classEndMarker = 'class _BuildContextImpl extends BuildContext {';
-    final classStart = source.indexOf(classStartMarker);
-    final classEnd = source.indexOf(classEndMarker, classStart);
-    expect(classStart, isNonNegative);
-    expect(classEnd, greaterThan(classStart));
-    final classSource = source.substring(classStart, classEnd);
+    final classSource = _classBody(
+      source,
+      'class RenderObjectElement extends Element {',
+    );
 
     const updateMarker = 'void update(Widget newWidget)';
     const rebuildMarker = 'void performRebuild()';
@@ -93,4 +90,23 @@ void main() {
     final declarationSource = source.substring(annotationStart, method);
     expect(declarationSource.trim(), '@internal\n  @protected');
   });
+}
+
+String _classBody(String source, String declaration) {
+  final start = source.indexOf(declaration);
+  expect(start, isNonNegative, reason: 'missing $declaration');
+  final open = source.indexOf('{', start);
+  var depth = 0;
+  for (var index = open; index < source.length; index++) {
+    switch (source[index]) {
+      case '{':
+        depth++;
+      case '}':
+        depth--;
+        if (depth == 0) {
+          return source.substring(start, index + 1);
+        }
+    }
+  }
+  fail('unbalanced braces after $declaration');
 }

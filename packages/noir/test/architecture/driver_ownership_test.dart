@@ -12,12 +12,8 @@ void main() {
     expect(source, isNot(contains('dispatchMouse(')));
     expect(source, isNot(contains('dispatchPaste(')));
     expect(source, isNot(contains('ext.noir.driver.query')));
-    expect(source, isNot(contains('_queryMethod')));
     expect(
-      RegExp(
-        r"^const String _\w+Method = 'ext\.noir\.driver\.\w+';$",
-        multiLine: true,
-      ).allMatches(source),
+      RegExp(r"'ext\.noir\.driver\.\w+'").allMatches(source),
       hasLength(7),
       reason: 'the driver must retain exactly its seven existing RPC methods',
     );
@@ -58,7 +54,14 @@ void main() {
       File('lib/src/framework/driver_diagnostics.dart').existsSync(),
       isFalse,
     );
-    expect(driver, contains('String? _driverTextForWidget(Widget widget)'));
+    expect(
+      RegExp(
+        r'^String\? _\w+\(Widget \w+\)',
+        multiLine: true,
+      ).allMatches(driver),
+      hasLength(1),
+      reason: 'driver text extraction is one library-private function',
+    );
     expect(driver, contains('Text(:final data, :final textSpan)'));
     expect(driver, contains('RichText(:final text)'));
     for (final source in <String>[widget, text, richText]) {

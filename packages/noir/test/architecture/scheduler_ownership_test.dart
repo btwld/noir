@@ -7,10 +7,15 @@ void main() {
     final source = File('lib/src/app/app.dart').readAsStringSync();
     final body = _classBody(source, 'TuiApp');
 
-    expect(source, isNot(contains('scheduleMicrotask')));
-    expect(source, isNot(contains('_frameScheduled')));
-    expect(source, isNot(contains('_firstFrameTime')));
-    expect(source, isNot(contains('_currentTimestamp')));
+    for (final forbidden in <String>[
+      'scheduler_binding.dart',
+      'scheduleMicrotask',
+      'Timer',
+      'Stopwatch',
+      'DateTime',
+    ]) {
+      expect(source, isNot(contains(forbidden)), reason: forbidden);
+    }
     expect(body, isNot(contains('SchedulerBinding')));
   });
 
@@ -18,9 +23,9 @@ void main() {
     final source = File('lib/src/app/tui_binding.dart').readAsStringSync();
     final body = _classBody(source, 'TuiBinding');
 
+    // test/app/tui_binding_test.dart holds the wiring itself: a rebuild and
+    // every input event schedule a frame, and that frame runs the rebuild.
     expect(body, contains('SchedulerBinding'));
-    expect(body, contains('_scheduler.setFrameCallback(_drawFrame)'));
-    expect(body, contains('_owner.setFrameCallback(_scheduler.scheduleFrame)'));
     expect(source, isNot(contains('scheduleMicrotask')));
     expect(body, isNot(contains('scheduleMicrotask')));
   });
@@ -32,7 +37,8 @@ void main() {
     // A new width is applied where it is read, and the host is torn down
     // where it ends. Both are safe on the spot because the host refuses to be
     // called while its tree is walked, so it has nothing to put off.
-    expect(body, contains('_binding.isWalkingTree'));
+    // test/app/inline_host_test.dart holds the refusal itself.
+    expect(body, contains('.isWalkingTree'));
     expect(body, isNot(contains('Timer')));
     expect(body, isNot(contains('scheduleMicrotask')));
   });
@@ -40,9 +46,14 @@ void main() {
   test('TickerScheduler only owns ticker registry and dispatch', () {
     final source = File('lib/src/animation/ticker.dart').readAsStringSync();
 
-    expect(source, isNot(contains('_frameScheduled')));
-    expect(source, isNot(contains('Timer')));
-    expect(source, isNot(contains('scheduleMicrotask')));
+    for (final forbidden in <String>[
+      'Timer',
+      'scheduleMicrotask',
+      'Stopwatch',
+      'DateTime',
+    ]) {
+      expect(source, isNot(contains(forbidden)), reason: forbidden);
+    }
   });
 
   test('SchedulerBinding remains internal', () {

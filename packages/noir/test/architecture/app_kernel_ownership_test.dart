@@ -10,9 +10,8 @@ void main() {
     expect(source, isNot(contains('Renderer.create')));
     expect(source, isNot(contains('StdinInputDriver')));
     expect(source, isNot(contains('ProcessSignal')));
-    expect(source, isNot(contains('_installSignalHandlers')));
-    expect(source, isNot(contains('_installResizeHandler')));
-    expect(source, isNot(contains('_restoreTerminalSession')));
+    expect(source, isNot(contains('TerminalSignal')));
+    expect(source, isNot(contains('terminal_session.dart')));
     expect(source, isNot(contains(r'\x1b[?1049l\x1b[?25h\x1b[0m')));
     expect(source, isNot(contains(r'\x1b[?1000l\x1b[?1006l')));
     expect(source, isNot(contains(r'\x1b[<u')));
@@ -61,24 +60,30 @@ void main() {
     }
     expect(stdinSource, contains('lineMode'));
     expect(stdinSource, contains('echoMode'));
-    expect(rendererSource, contains('processRendererCapabilityResponse'));
     expect(
-      rendererSource,
-      contains(
-        'renderer._bindings.processCapabilityResponse(renderer._handle, response)',
+      _declarationBody(
+        rendererSource,
+        'void processRendererCapabilityResponse(',
       ),
+      contains('.processCapabilityResponse('),
+      reason: 'the renderer library forwards capability responses to FFI',
     );
+    expect(sessionSource, contains('processRendererCapabilityResponse('));
+    expect(sessionSource, isNot(contains('.processCapabilityResponse(')));
   });
 }
 
-String _classBody(String source, String className) {
-  final classIndex = source.indexOf('class $className');
-  if (classIndex < 0) {
-    throw StateError('Class $className not found');
+String _classBody(String source, String className) =>
+    _declarationBody(source, 'class $className');
+
+String _declarationBody(String source, String declaration) {
+  final index = source.indexOf(declaration);
+  if (index < 0) {
+    throw StateError('$declaration not found');
   }
-  final start = source.indexOf('{', classIndex);
+  final start = source.indexOf('{', index);
   if (start < 0) {
-    throw StateError('Class $className has no body');
+    throw StateError('$declaration has no body');
   }
   var depth = 0;
   for (var i = start; i < source.length; i++) {
@@ -91,5 +96,5 @@ String _classBody(String source, String className) {
       }
     }
   }
-  throw StateError('Class $className body is unterminated');
+  throw StateError('$declaration body is unterminated');
 }

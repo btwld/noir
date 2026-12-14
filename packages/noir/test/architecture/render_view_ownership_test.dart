@@ -28,19 +28,24 @@ void main() {
         'test/helpers/test_element_host.dart',
       ).readAsStringSync();
 
-      expect(bindingSource, contains('_renderView'));
+      final rootFields = RegExp(
+        r'^  (?:late\s+)?final RenderView (\w+);$',
+        multiLine: true,
+      ).allMatches(bindingSource).toList();
+      expect(rootFields, hasLength(1), reason: 'TuiBinding owns one root');
+      final root = RegExp.escape(rootFields.single.group(1)!);
       expect(
         bindingSource,
-        matches(RegExp(r'flushLayout\(\s*_renderView', multiLine: true)),
+        matches(RegExp('flushLayout\\(\\s*$root\\b', multiLine: true)),
       );
-      expect(bindingSource, contains('flushPaint(_renderView'));
+      expect(bindingSource, matches(RegExp('flushPaint\\(\\s*$root\\b')));
       expect(
         bindingSource,
         isNot(contains('Element.findDescendantRenderObject')),
         reason:
             'TuiBinding frames must not pick an arbitrary render descendant.',
       );
-      expect(appSource, isNot(contains('_renderView')));
+      expect(appSource, isNot(contains('RenderView')));
       expect(appSource, isNot(contains('flushLayout')));
       expect(appSource, isNot(contains('flushPaint')));
 
@@ -81,7 +86,20 @@ void main() {
       objectSource,
       contains('void paint(PaintingContext context, Offset offset);'),
     );
-    expect(canvasSource, contains('final class _OpenTuiCompositor'));
+    final compositors = [
+      for (final match in RegExp(
+        r'\bclass (\w*Compositor)\b',
+      ).allMatches(canvasSource))
+        match.group(1)!,
+    ];
+    expect(compositors, isNotEmpty);
+    for (final compositor in compositors) {
+      expect(
+        compositor,
+        startsWith('_'),
+        reason: 'the OpenTUI compositor stays library-private',
+      );
+    }
     expect(canvasSource, isNot(contains('final class OpenTuiCompositor')));
   });
 }
