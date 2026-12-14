@@ -23,6 +23,11 @@ import 'pointer_listener.dart';
 import 'theme.dart';
 
 /// A controlled horizontal or vertical value slider.
+///
+/// The caller owns [value]: input only proposes a new value through
+/// [onChanged]. Arrow keys, PageUp/PageDown, Home, and End act while the
+/// slider has focus, and a primary press takes focus. Pointer input maps the
+/// track's first cell to [min] and its last cell to [max].
 class Slider extends StatefulWidget {
   /// Configures a slider over the inclusive [min]–[max] range.
   const Slider({
@@ -64,7 +69,12 @@ class Slider extends StatefulWidget {
   /// Track fill, defaulting to [ThemeData.scrollbarTrack].
   final Color? trackColor;
 
-  /// Thumb fill, defaulting to [ThemeData.accent].
+  /// Thumb fill while the slider has focus, defaulting to
+  /// [ThemeData.accent].
+  ///
+  /// An unfocused slider mutes its thumb to [ThemeData.scrollbarThumb], so the
+  /// accent marks the slider that owns the keyboard. A disabled slider paints
+  /// [ThemeData.textMuted].
   final Color? thumbColor;
 
   /// Caller-owned focus node, or null for widget ownership.
@@ -91,6 +101,7 @@ final class _SliderIntent extends Intent {
 final class _SliderState extends State<Slider>
     with FocusNodeOwnerStateMixin<Slider> {
   bool _dragging = false;
+  bool _focused = false;
   final _metrics = _SliderMetrics();
 
   @override
@@ -170,11 +181,13 @@ final class _SliderState extends State<Slider>
     final extent = widget.axis == Axis.horizontal
         ? _metrics.width
         : _metrics.height;
-    if (extent <= 0) return;
+    // A one-cell track is both ends at once, so it has no travel to map.
+    if (extent <= 1) return;
     final position = widget.axis == Axis.horizontal
         ? event.localPosition.dx
         : event.localPosition.dy;
-    final ratio = (position / extent).clamp(0.0, 1.0);
+    // Cells, not cell edges: the first cell is min and the last is max.
+    final ratio = (position / (extent - 1)).clamp(0.0, 1.0);
     _emit(widget.min + ratio * (widget.max - widget.min));
   }
 
@@ -206,6 +219,9 @@ final class _SliderState extends State<Slider>
           focusNode: focusNode,
           autofocus: widget.autofocus && _enabled,
           canRequestFocus: _enabled,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
           child: PointerListener(
             mouseCursor: _enabled ? MouseCursor.pointer : MouseCursor.basic,
             onPointerDown: _handleDown,
@@ -219,9 +235,11 @@ final class _SliderState extends State<Slider>
                   widget.viewportSize ?? (widget.max - widget.min) * 0.1,
               axis: widget.axis,
               trackColor: widget.trackColor ?? theme.scrollbarTrack,
-              thumbColor: _enabled
+              thumbColor: !_enabled
+                  ? theme.textMuted
+                  : _focused
                   ? widget.thumbColor ?? theme.accent
-                  : theme.textMuted,
+                  : theme.scrollbarThumb,
               metrics: _metrics,
             ),
           ),

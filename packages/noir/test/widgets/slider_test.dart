@@ -3,6 +3,7 @@ import 'package:test/test.dart';
 
 import '../helpers/buffer_capture.dart';
 import '../helpers/key_driver.dart';
+import '../helpers/tui_test_app.dart';
 
 void main() {
   test('Slider keyboard emits stepped, page, and boundary values', () async {
@@ -32,7 +33,7 @@ void main() {
     final values = <double>[];
     final driver = KeyDriver(
       SizedBox(
-        width: 10,
+        width: 11,
         height: 1,
         child: Slider(value: 0, onChanged: values.add),
       ),
@@ -53,12 +54,129 @@ void main() {
     driver.dispose();
   });
 
+  test(
+    'Slider pointer maps the first cell to min and the last to max',
+    () async {
+      for (final axis in Axis.values) {
+        final values = <double>[];
+        final horizontal = axis == Axis.horizontal;
+        final driver = KeyDriver(
+          SizedBox(
+            width: horizontal ? 10 : 1,
+            height: horizontal ? 1 : 10,
+            child: Slider(
+              value: 50,
+              min: -20,
+              max: 80,
+              axis: axis,
+              onChanged: values.add,
+            ),
+          ),
+          paintFrames: true,
+        );
+        await driver.ready();
+
+        for (final cell in [9, 0]) {
+          await driver.sendMouse(
+            MouseEvent(
+              type: MouseEventType.down,
+              button: MouseButton.left,
+              x: horizontal ? cell : 0,
+              y: horizontal ? 0 : cell,
+            ),
+          );
+          await driver.sendMouse(
+            MouseEvent(
+              type: MouseEventType.up,
+              button: MouseButton.left,
+              x: horizontal ? cell : 0,
+              y: horizontal ? 0 : cell,
+            ),
+          );
+        }
+
+        expect(values, <double>[80, 80, -20, -20], reason: '$axis');
+        driver.dispose();
+      }
+    },
+  );
+
+  test('Slider arrows move only the focused slider', () async {
+    final first = <double>[];
+    final second = <double>[];
+    final secondNode = FocusNode();
+    final driver = KeyDriver(
+      Column(
+        children: [
+          SizedBox(width: 10, child: Slider(value: 50, onChanged: first.add)),
+          SizedBox(
+            width: 10,
+            child: Slider(
+              value: 50,
+              focusNode: secondNode,
+              autofocus: true,
+              onChanged: second.add,
+            ),
+          ),
+        ],
+      ),
+    );
+    await driver.ready();
+    expect(secondNode.hasFocus, isTrue);
+
+    await driver.sendLogicalKey(LogicalKeyboardKey.arrowRight);
+    await driver.sendLogicalKey(LogicalKeyboardKey.home);
+
+    expect(first, isEmpty);
+    expect(second, <double>[51, 0]);
+    driver.dispose();
+    secondNode.dispose();
+  });
+
+  test('a focused Slider paints its thumb in the accent, an unfocused one '
+      'mutes it', () async {
+    const theme = ThemeData(
+      accent: Color.magenta,
+      scrollbarThumb: Color.yellow,
+      scrollbarTrack: Color.blue,
+    );
+    final app = createTuiTestApp(
+      Theme(
+        data: theme,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 10, child: Slider(value: 0, onChanged: (_) {})),
+            SizedBox(
+              width: 10,
+              child: Slider(value: 0, autofocus: true, onChanged: (_) {}),
+            ),
+          ],
+        ),
+      ),
+      width: 10,
+      height: 2,
+    );
+    try {
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      app.pumpFrame();
+      final frame = app.captureFrame();
+      expect(frame, BufferMatchers.hasBackgroundAt(0, 0, Color.yellow));
+      expect(frame, BufferMatchers.hasBackgroundAt(1, 0, Color.blue));
+      expect(frame, BufferMatchers.hasBackgroundAt(0, 1, Color.magenta));
+      expect(frame, BufferMatchers.hasBackgroundAt(1, 1, Color.blue));
+    } finally {
+      app.dispose();
+    }
+  });
+
   test('vertical Slider handles drag movement on its local axis', () async {
     final values = <double>[];
     final driver = KeyDriver(
       SizedBox(
         width: 1,
-        height: 10,
+        height: 11,
         child: Slider(value: 0, axis: Axis.vertical, onChanged: values.add),
       ),
       paintFrames: true,
