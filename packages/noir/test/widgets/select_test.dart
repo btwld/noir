@@ -200,6 +200,29 @@ void main() {
       }
     });
 
+    test('the highlighted option is bold, so it reads without color', () {
+      final capture = BufferCapture(width: 10, height: 2);
+      try {
+        final captured = capture.capture(
+          Select<int>(
+            height: 2,
+            selectedIndex: 1,
+            options: const [
+              SelectOption(name: 'One', value: 1, description: 'a'),
+              SelectOption(name: 'Two', value: 2, description: 'b'),
+            ],
+          ),
+        );
+
+        for (var x = 0; x < 5; x++) {
+          expect(captured.getCell(x, 0).isBold, isFalse, reason: 'row 0, $x');
+          expect(captured.getCell(x, 1).isBold, isTrue, reason: 'row 1, $x');
+        }
+      } finally {
+        capture.dispose();
+      }
+    });
+
     test('scroll indicator follows the laid-out rows, not the height '
         'hint', () {
       // The host grants fewer rows than `height` asks for, so the list

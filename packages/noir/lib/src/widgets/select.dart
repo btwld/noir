@@ -7,6 +7,7 @@ import '../core/color.dart';
 import '../core/grapheme_metrics.dart';
 import '../core/input.dart';
 import '../core/mouse_cursor.dart';
+import '../core/terminal_style.dart';
 import '../framework/actions.dart';
 import '../framework/build_context.dart';
 import '../framework/focus_manager.dart';
@@ -104,7 +105,8 @@ class Select<T> extends StatefulWidget {
   /// Fill color behind the highlighted row while the list has focus. Falls
   /// back to [ThemeData.selectedBackground]. An unfocused [Select] mutes its
   /// highlight to [ThemeData.surfaceVariant], so with several selectors on
-  /// screen the accent fill marks the one that owns the keyboard.
+  /// screen the accent fill marks the one that owns the keyboard. The
+  /// highlighted row is also bold, so it reads without color.
   final Color? selectedBackgroundColor;
 
   /// Foreground color of text on the highlighted row. Falls back to
@@ -666,6 +668,8 @@ class RenderSelect<T> extends RenderBox
       final isHighlighted = index == _highlighted;
       final fg = isHighlighted ? _selectedTextColor : _color;
       final bg = isHighlighted ? _selectedBackgroundColor : rowBg;
+      // Bold as well as the fill, so the highlight reads without color.
+      final attributes = isHighlighted ? Attr.bold : 0;
 
       if (isHighlighted) {
         canvas.fillRect(
@@ -686,12 +690,19 @@ class RenderSelect<T> extends RenderBox
           Offset(originX + col, originY + row),
           fg,
           background: bg,
+          attributes: attributes,
         );
         col += cw;
       }
 
       if (opt.description != null && col < usableWidth) {
-        canvas.setCell(Offset(originX + col, originY + row), ' ', fg, bg, 0);
+        canvas.setCell(
+          Offset(originX + col, originY + row),
+          ' ',
+          fg,
+          bg,
+          attributes,
+        );
         col++;
         final descColor = isHighlighted
             ? _selectedTextColor
@@ -704,6 +715,7 @@ class RenderSelect<T> extends RenderBox
             Offset(originX + col, originY + row),
             descColor,
             background: bg,
+            attributes: attributes,
           );
           col += cw;
         }

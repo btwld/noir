@@ -139,6 +139,21 @@ to use. Headless captures cannot show the desktop pointer.
     </dd>
   </div>
   <div>
+    <dt>Color in full-screen apps</dt>
+    <dd>
+      A full-screen app paints through the pinned native renderer, which always
+      writes 24-bit color and has no monochrome mode, so it does not follow{' '}
+      <code>NO_COLOR</code> by itself. Inline output does: pass{' '}
+      <code>colors: false</code> to <code>InlineHost</code> or{' '}
+      <code>PromptSession</code>. A highlighted <code>Select</code> option is
+      bold as well as filled, but a highlighted <code>ListView</code> or{' '}
+      <code>DataTable</code> row is marked by its fill alone. A list's item
+      builder receives whether its row is selected, and a table reports each
+      move through <code>onChanged</code>, so mark that row in its content too
+      when the app must read without color.
+    </dd>
+  </div>
+  <div>
     <dt>Forced Kitty graphics through tmux</dt>
     <dd>
       This combination is unsupported, because initial image placement can
