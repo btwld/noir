@@ -216,9 +216,15 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
   void didUpdateWidget(Autocomplete<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     _validateConfiguration();
+    // Reject an options node before adopting either node: a rejected update
+    // keeps the previous widget, and its nodes with it.
+    final options = widget.optionsFocusNode;
+    if (options != null && !identical(options, _optionsFocusNode)) {
+      validateFocusNodeReplacementTarget(options, _optionsFocusNode, context);
+    }
     final optionsHadFocus = _optionsFocusNode.hasFocus;
-    syncFocusNode(oldWidget.focusNode);
-    _syncOptionsFocusNode(oldWidget.optionsFocusNode);
+    syncFocusNode();
+    _syncOptionsFocusNode();
 
     if (_isReady) {
       _highlightedIndex = oldWidget.status == AutocompleteStatus.ready
@@ -258,13 +264,16 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
     }
   }
 
-  void _syncOptionsFocusNode(FocusNode? oldWidgetNode) {
-    if (identical(oldWidgetNode, widget.optionsFocusNode)) {
+  // Compares with the node this state holds, as syncFocusNode does.
+  void _syncOptionsFocusNode() {
+    final supplied = widget.optionsFocusNode;
+    if (supplied == null
+        ? _ownsOptionsFocusNode
+        : identical(supplied, _optionsFocusNode)) {
       return;
     }
     final old = _optionsFocusNode;
     final oldOwned = _ownsOptionsFocusNode;
-    final supplied = widget.optionsFocusNode;
     if (supplied != null) {
       validateFocusNodeReplacementTarget(supplied, old, context);
     }

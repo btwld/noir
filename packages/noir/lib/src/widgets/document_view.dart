@@ -560,7 +560,7 @@ final class _DocumentViewState extends State<DocumentView>
   @override
   void didUpdateWidget(DocumentView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     if (!widget.selectable ||
         !selectionSurvivesReplacement(oldWidget.plainText, widget.plainText)) {
       _dragging = false;

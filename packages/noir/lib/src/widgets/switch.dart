@@ -82,7 +82,7 @@ class _SwitchState extends State<Switch>
   @override
   void didUpdateWidget(Switch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
   }
 
   @override

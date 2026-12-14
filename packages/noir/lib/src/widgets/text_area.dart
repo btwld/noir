@@ -188,7 +188,7 @@ class _TextAreaState extends State<TextArea>
   @override
   void didUpdateWidget(TextArea oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     syncController(oldWidget.controller, oldWidget.value);
   }
 

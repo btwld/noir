@@ -172,7 +172,7 @@ final class _TextTableState extends State<TextTable>
   @override
   void didUpdateWidget(TextTable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     final plainText = serializeTextTableContent(widget.content);
     final survives = selectionSurvivesReplacement(_plainText, plainText);
     _plainText = plainText;

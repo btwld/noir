@@ -126,7 +126,7 @@ class _TextInputState extends State<TextInput>
   void didUpdateWidget(TextInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     _validateObscuringCharacter(widget.obscuringCharacter);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     syncController(oldWidget.controller, oldWidget.value);
   }
 

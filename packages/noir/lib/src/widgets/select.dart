@@ -171,7 +171,7 @@ class _SelectState<T> extends State<Select<T>>
   @override
   void didUpdateWidget(Select<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     _viewport.contentExtent = widget.options.length;
     // Don't fight ourselves: if the host hasn't laid us out yet, default to
     // the constructor hint. The render object reports the actual viewport

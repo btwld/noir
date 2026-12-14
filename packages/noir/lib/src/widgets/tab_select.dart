@@ -154,9 +154,11 @@ final class _TabSelectState<T> extends State<TabSelect<T>>
 
   @override
   void didUpdateWidget(TabSelect<T> oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    // Reject before adopting or disposing a focus node: a rejected update
+    // keeps the previous widget, and its node with it.
     _validateTabWidth(widget.tabWidth);
+    super.didUpdateWidget(oldWidget);
+    syncFocusNode();
     if (widget.selectedIndex != oldWidget.selectedIndex) {
       _selected = widget.selectedIndex.clamp(0, _maxIndex);
     } else {

@@ -234,7 +234,7 @@ final class _MarkdownViewState extends State<MarkdownView>
   @override
   void didUpdateWidget(MarkdownView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     final replaced = widget.markdown != oldWidget.markdown;
     if (replaced) _nodes = _parseMarkdown(widget.markdown);
     // A selection or drag that began in the replaced document ends with it,

@@ -190,7 +190,7 @@ class _ListViewState extends State<ListView>
   void didUpdateWidget(ListView oldWidget) {
     _validateListView(widget);
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     final selectionChanged = widget.selectedIndex != oldWidget.selectedIndex;
     final countChanged = widget.itemCount != oldWidget.itemCount;
     if (selectionChanged) {

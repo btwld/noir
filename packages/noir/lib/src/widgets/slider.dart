@@ -124,9 +124,11 @@ final class _SliderState extends State<Slider>
 
   @override
   void didUpdateWidget(Slider oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    // Reject before adopting or disposing a focus node: a rejected update
+    // keeps the previous widget, and its node with it.
     _validate(widget);
+    super.didUpdateWidget(oldWidget);
+    syncFocusNode();
   }
 
   void _emit(double value) {

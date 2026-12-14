@@ -108,6 +108,31 @@ void main() {
       expect(isLive(supplied), isTrue);
       supplied.dispose();
     });
+
+    test('after a later step rejects the update, the next accepted update '
+        'returns to the node its widget names', () {
+      final supplied = FocusNode();
+      addTearDown(supplied.dispose);
+      final host = TestElementHost()..mount(const _SwapProbe());
+      addTearDown(host.dispose);
+      final state = _stateOf(host);
+
+      // The node is adopted, then the update is rejected: the framework
+      // keeps the previous widget, which names no node.
+      expect(
+        () => host.root!.update(
+          _SwapProbe(focusNode: supplied, rejectAfterSync: true),
+        ),
+        throwsArgumentError,
+      );
+      expect(state.widget.focusNode, isNull);
+      expect(identical(state.focusNode, supplied), isTrue);
+
+      host.root!.update(const _SwapProbe());
+      expect(identical(state.focusNode, supplied), isFalse);
+      expect(state.createdNodes.last, same(state.focusNode));
+      expect(isLive(supplied), isTrue, reason: "still the caller's node");
+    });
   });
 }
 
@@ -119,11 +144,13 @@ class _SwapProbe extends StatefulWidget {
     this.focusNode,
     this.createFails = false,
     this.hookFails = false,
+    this.rejectAfterSync = false,
   });
 
   final FocusNode? focusNode;
   final bool createFails;
   final bool hookFails;
+  final bool rejectAfterSync;
 
   @override
   State<_SwapProbe> createState() => _SwapProbeState();
@@ -162,7 +189,10 @@ class _SwapProbeState extends State<_SwapProbe>
   @override
   void didUpdateWidget(_SwapProbe oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
+    if (widget.rejectAfterSync) {
+      throw ArgumentError('rejected after the node was adopted');
+    }
   }
 
   @override

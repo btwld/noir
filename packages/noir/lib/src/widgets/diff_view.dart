@@ -606,7 +606,7 @@ final class _DiffViewState extends State<DiffView>
   void didUpdateWidget(DiffView oldWidget) {
     _validateSplitColumnWidth(widget.splitColumnWidth);
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     if ((widget.rowBuilder == null) != (oldWidget.rowBuilder == null)) {
       _retainFocusAcrossRendererChange();
     }

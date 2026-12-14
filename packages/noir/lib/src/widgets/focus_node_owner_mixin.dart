@@ -11,11 +11,11 @@ import '../framework/widget.dart';
 ///   and does not dispose it on unmount (the caller owns the lifecycle).
 /// - If the widget does not supply a [FocusNode], the mixin creates one via
 ///   [createDefaultFocusNode] and disposes it in [dispose].
-/// - On [didUpdateWidget], if the widget switched to a different
-///   `widgetFocusNode`, [syncFocusNode] adopts the new node (or creates a
-///   fresh default), notifies subclasses through [onFocusNodeReplaced] so they
-///   can re-attach listeners, and only then disposes the previously-owned
-///   node. A failure anywhere in that sequence keeps the old node current.
+/// - On [didUpdateWidget], if the widget names a different node than the one
+///   this state holds, [syncFocusNode] adopts that node (or creates a fresh
+///   default), notifies subclasses through [onFocusNodeReplaced] so they can
+///   re-attach listeners, and only then disposes the previously-owned node. A
+///   failure anywhere in that sequence keeps the old node current.
 ///
 /// Subclasses must override [widgetFocusNode] to forward the constructor
 /// parameter from their `StatefulWidget`. Example:
@@ -65,11 +65,18 @@ mixin FocusNodeOwnerStateMixin<T extends StatefulWidget> on State<T> {
     _ownsFocusNode = supplied == null;
   }
 
-  /// Subclasses that override [didUpdateWidget] must call
-  /// `syncFocusNode(oldWidget.focusNode)` (or the equivalent accessor) to
+  /// Subclasses that override [didUpdateWidget] must call [syncFocusNode] to
   /// keep ownership in sync.
-  void syncFocusNode(FocusNode? oldWidgetFocusNode) {
-    if (identical(oldWidgetFocusNode, widgetFocusNode)) {
+  ///
+  /// The comparison is with the node this state holds, not with the previous
+  /// widget's: when a later step of `didUpdateWidget` throws, the framework
+  /// keeps the previous widget but this state keeps the node it adopted, and
+  /// the next accepted update must still return to the widget's node. A
+  /// `didUpdateWidget` that can reject its widget validates before calling
+  /// this, so a rejected update changes no node at all.
+  void syncFocusNode() {
+    final supplied = widgetFocusNode;
+    if (supplied == null ? _ownsFocusNode : identical(supplied, _focusNode)) {
       return;
     }
     // The swap is transactional: the old node stays current and live until a
@@ -78,7 +85,6 @@ mixin FocusNodeOwnerStateMixin<T extends StatefulWidget> on State<T> {
     // one — and destroys nothing this mixin cannot re-mint.
     final old = _focusNode;
     final oldOwned = _ownsFocusNode;
-    final supplied = widgetFocusNode;
     if (supplied != null) {
       validateFocusNodeReplacementTarget(supplied, old, context);
     }
