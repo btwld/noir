@@ -202,12 +202,16 @@ final class TuiApp implements Disposable {
   /// and timer subscriptions — and records the exit code. The event loop then
   /// drains and the process exits on its own.
   ///
-  /// Safe to call from an event handler. A second call is a no-op. Throws
-  /// [StateError] if called while the tree is building.
+  /// Safe to call from an event handler, a timer, or a ticker or animation
+  /// callback. A second call is a no-op. Throws [StateError], before anything
+  /// is disposed or reported, if called while the tree is being mounted,
+  /// built, laid out, or painted; the app then keeps running.
   ///
   /// A cleanup step that throws does not stop the exit: the remaining cleanup
-  /// still runs, [code] is still recorded unchanged, and the first failure is
-  /// rethrown afterwards.
+  /// still runs, [code] still reaches the exit sink exactly once and
+  /// unchanged, and the first failure is rethrown afterwards. A supervising
+  /// process therefore sees the code the application asked for; the rethrown
+  /// error is how the application learns that cleanup failed.
   static void exit(BuildContext context, {int code = 0}) {
     of(context).requestExit(code);
   }
@@ -215,14 +219,8 @@ final class TuiApp implements Disposable {
   /// Ends this app with [code]. See [exit] for the tree-facing form.
   void requestExit([int code = 0]) {
     if (_disposed) return;
-    if (_binding.buildOwner.isBuilding) {
-      // Dispose mid-build strips registrations the in-flight rebuild still
-      // needs.
-      throw StateError(
-        'TuiApp.exit() cannot be called while the tree is building. '
-        'Call it from an event handler instead.',
-      );
-    }
+    // Dispose mid-walk strips registrations the in-flight walk still needs.
+    _checkNotWalkingTree('TuiApp.exit()');
     // A failing cleanup must not leave the host uninformed: this app is
     // already marked disposed, so no later request could deliver the code.
     FirstErrorRecorder()
@@ -322,10 +320,25 @@ final class TuiApp implements Disposable {
     }
   }
 
+  void _checkNotWalkingTree(String method) {
+    _binding.checkNotWalkingTree(method);
+    if (_binding.buildOwner.isBuilding) {
+      // A build pass outside a binding frame, such as a test's own.
+      throw StateError(
+        '$method cannot be called while the tree is being built. Call it '
+        'from an event handler instead.',
+      );
+    }
+  }
+
   /// Disposes every owned input registration and the mounted app.
+  ///
+  /// Throws [StateError] before anything is disposed when called while the
+  /// tree is being mounted, built, laid out, or painted, as [exit] does.
   @override
   void dispose() {
     if (_disposed) return;
+    _checkNotWalkingTree('TuiApp.dispose()');
     _disposed = true;
     releaseHotReloadApp(this);
 

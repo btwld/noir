@@ -241,6 +241,7 @@ final class TuiBinding {
   Element? _root;
   int _frameCount = 0;
   bool _walkingTree = false;
+  bool _mounting = false;
   bool _disposing = false;
   bool _disposed = false;
 
@@ -256,16 +257,16 @@ final class TuiBinding {
   /// The [BuildOwner] driving widget build/layout/paint for this binding.
   BuildOwner get buildOwner => _owner;
 
-  /// Whether a frame is building, laying out, or painting the tree right now.
+  /// Whether the tree is being mounted, or a frame is building, laying out,
+  /// or painting it, right now.
   ///
-  /// The tree cannot be resized or torn down under that walk, so a host
-  /// refuses the calls that would do either while this is true. It is false
-  /// in the rest of a frame: while tickers run, and at its two ends.
-  /// [BuildOwner.isBuilding] is not the same question. It does not cover the
-  /// layout or the paint of a render object, and it does cover the first
-  /// mount, which is not part of any frame.
+  /// The tree cannot be resized or torn down under that walk, so this binding
+  /// and its hosts refuse the calls that would do either while this is true.
+  /// It is false in the rest of a frame: while tickers run, and at its two
+  /// ends. [BuildOwner.isBuilding] is not the same question: it does not
+  /// cover the layout or the paint of a render object.
   @internal
-  bool get isWalkingTree => _walkingTree;
+  bool get isWalkingTree => _walkingTree || _mounting;
 
   /// Mount [app] as this binding's root widget and schedule the first frame.
   void runApp(Widget app) {
@@ -279,7 +280,12 @@ final class TuiBinding {
     try {
       final root = app.createElement();
       _root = root;
-      root.mount(null, _owner);
+      _mounting = true;
+      try {
+        root.mount(null, _owner);
+      } finally {
+        _mounting = false;
+      }
       _owner.finalizeTree();
       WidgetInspectorService.instance.registerRoot(root);
       _scheduler.scheduleFrame();
@@ -401,6 +407,22 @@ final class TuiBinding {
     return painted ? buf : null;
   }
 
+  /// Throws a [StateError] naming [method] while [isWalkingTree] is true.
+  ///
+  /// Hosts call this before they change anything, so a refused call leaves
+  /// the app exactly as it was.
+  @internal
+  void checkNotWalkingTree(String method) {
+    if (isWalkingTree) {
+      throw StateError(
+        '$method cannot be called while the tree is being mounted, built, '
+        'laid out, or painted, which includes build and the State lifecycle '
+        'methods. Call it from an event handler, a timer, or an animation '
+        'callback instead.',
+      );
+    }
+  }
+
   /// Flush one frame synchronously in integration tests.
   @visibleForTesting
   void debugFlushFrame([Duration timestamp = Duration.zero]) {
@@ -420,10 +442,18 @@ final class TuiBinding {
   int get debugFrameCount => _frameCount;
 
   /// Dispose this binding and every owned lifecycle object.
+  ///
+  /// Safe from an event handler, a timer, or a ticker or animation callback,
+  /// including one running inside a frame. Throws [StateError] before
+  /// anything is torn down when called while the tree is being mounted,
+  /// built, laid out, or painted, which includes `build` and the `State`
+  /// lifecycle methods a rebuild runs: the tree cannot be torn down under the
+  /// walk that is using it. The binding then keeps running.
   void dispose() {
     if (_disposed || _disposing) {
       return;
     }
+    checkNotWalkingTree('TuiBinding.dispose()');
     _disposing = true;
     final failures = FirstErrorRecorder();
     final root = _root;
@@ -450,10 +480,14 @@ final class TuiBinding {
   }
 
   /// Resize the renderer and schedule a frame if dimensions changed.
+  ///
+  /// Throws [StateError] before anything changes when called while the tree
+  /// is being mounted, built, laid out, or painted.
   void handleResize(int width, int height) {
     if (_disposed || _disposing) {
       return;
     }
+    checkNotWalkingTree('TuiBinding.handleResize()');
     if (_session.resize(width, height)) {
       // The renderer dropped its frame along with the old size. A second
       // resize can restore the size the tree was last laid out at before any
