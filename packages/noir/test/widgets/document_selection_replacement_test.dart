@@ -102,6 +102,77 @@ void main() {
           expect(after!.text.length, greaterThan(before.text.length));
         });
 
+        test('appended indicators that pair with the last one end it, and '
+            'copy has nothing left to copy', () async {
+          final log = _SelectionLog();
+          final key = GlobalKey<_SwapState>();
+          final app = createTuiTestApp(
+            _Swap(
+              key: key,
+              before: viewport.build('x\u{1F1E6}', log),
+              // The selected lone indicator pairs with the first appended
+              // one: the old end, UTF-16 offset 3, falls inside that flag.
+              after: viewport.build('x\u{1F1E6}\u{1F1E7}\u{1F1E8}', log),
+            ),
+            width: 20,
+            height: 8,
+          );
+          addTearDown(app.dispose);
+          await _settle(app);
+
+          _ctrl(app, 'a');
+          expect(log.selections.single?.text, contains('\u{1F1E6}'));
+          log.selections.clear();
+
+          key.currentState!.swap();
+          app.pumpFrame();
+          app.pumpFrame();
+          expect(log.selections, [isNull]);
+          expect(_highlightedCells(app.captureFrame()), isEmpty);
+          _ctrl(app, 'c');
+          expect(log.copies, isEmpty);
+        });
+
+        for (final (description, before, after) in [
+          ('ordinary text', 'ab', 'abcdef'),
+          (
+            'a flag after a whole flag',
+            'x\u{1F1FA}\u{1F1F8}',
+            'x\u{1F1FA}\u{1F1F8}\u{1F1E6}\u{1F1E7}',
+          ),
+        ]) {
+          test('appended $description keeps the selection and copies the '
+              'same text', () async {
+            final log = _SelectionLog();
+            final key = GlobalKey<_SwapState>();
+            final app = createTuiTestApp(
+              _Swap(
+                key: key,
+                before: viewport.build(before, log),
+                after: viewport.build(after, log),
+              ),
+              width: 20,
+              height: 8,
+            );
+            addTearDown(app.dispose);
+            await _settle(app);
+
+            _ctrl(app, 'a');
+            final all = log.selections.single;
+            expect(all?.text, contains(before));
+            final highlighted = _highlightedCells(app.captureFrame());
+            log.selections.clear();
+
+            key.currentState!.swap();
+            app.pumpFrame();
+            app.pumpFrame();
+            expect(log.selections, isEmpty);
+            expect(_highlightedCells(app.captureFrame()), highlighted);
+            _ctrl(app, 'c');
+            expect(log.copies, [all]);
+          });
+        }
+
         test('appended text that joins the last character ends it', () async {
           final log = _SelectionLog();
           final key = GlobalKey<_SwapState>();
@@ -201,6 +272,9 @@ void main() {
     const flagUs = '\u{1F1FA}\u{1F1F8}';
     const regionalF = '\u{1F1EB}';
     const regionalR = '\u{1F1F7}';
+    const regionalA = '\u{1F1E6}';
+    const regionalB = '\u{1F1E7}';
+    const regionalC = '\u{1F1E8}';
     for (final (previous, next, survives, why) in const [
       ('ab', 'ab', true, 'unchanged'),
       ('', 'ab', true, 'grown from nothing'),
@@ -218,6 +292,25 @@ void main() {
         'a flag pairs',
       ),
       (flagUs, '$flagUs$regionalF', true, 'a new flag starts'),
+      (
+        regionalA,
+        '$regionalA$regionalB$regionalC',
+        false,
+        'a lone indicator pairs with the first of two appended',
+      ),
+      (
+        '$flagUs$regionalF',
+        '$flagUs$regionalF$regionalR$regionalA',
+        false,
+        'the last indicator pairs and leaves one over',
+      ),
+      (
+        flagUs,
+        '$flagUs$regionalA$regionalB',
+        true,
+        'a whole flag appended after a flag',
+      ),
+      ('ab', 'ab$flagUs', true, 'a flag appended after text'),
     ]) {
       test(why, () {
         expect(selectionSurvivesReplacement(previous, next), survives);

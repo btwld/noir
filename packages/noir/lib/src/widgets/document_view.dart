@@ -72,20 +72,24 @@ final class DocumentScrollScope extends InheritedWidget {
 /// the text is [next].
 ///
 /// True when the text is unchanged, as after a style-only update, and when
-/// [next] only appends to [previous] without joining the appended text to
-/// its last grapheme, as when a view follows a growing log. Appending can
-/// only change the grapheme boundary where the two texts meet, so every
-/// offset into [previous] is still a boundary in [next]. Any other
-/// replacement may move the graphemes a selection names, or split one, so
-/// the selection and any drag that is extending it end with the old text.
+/// [next] only appends to [previous] and the end of [previous] is still a
+/// grapheme boundary in [next], as when a view follows a growing log.
+/// Appending can only change the boundary where the two texts meet, so the
+/// helper checks that boundary itself: the last grapheme of [previous] must
+/// still be a whole grapheme in [next]. Counting graphemes is not enough,
+/// because a lone regional indicator followed by two appended ones pairs
+/// with the first of them and leaves the second alone, which keeps the
+/// count but moves the boundary past the old end. Any other replacement may
+/// move the graphemes a selection names, or split one, so the selection and
+/// any drag that is extending it end with the old text.
 @internal
 bool selectionSurvivesReplacement(String previous, String next) {
   if (previous == next) return true;
   if (!next.startsWith(previous)) return false;
   if (previous.isEmpty) return true;
-  final seam = previous.characters.last + next.substring(previous.length);
-  return seam.characters.length ==
-      1 + next.substring(previous.length).characters.length;
+  final last = previous.characters.last;
+  final seam = next.substring(previous.length - last.length);
+  return seam.characters.first == last;
 }
 
 /// Maps selectable descendant blocks into one composed document stream.
