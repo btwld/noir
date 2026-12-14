@@ -1,6 +1,4 @@
 // ignore_for_file: avoid_positional_boolean_parameters, use_setters_to_change_properties
-import 'dart:io';
-
 import 'package:meta/meta.dart';
 
 import '../ffi/bindings.dart';
@@ -148,12 +146,11 @@ class Renderer {
 
   /// Renders the current buffer to the terminal.
   ///
-  /// Automatically calls stdout.flush() to ensure output is visible immediately
-  /// in TTY environments. This prevents buffering issues where ANSI sequences
-  /// might not be displayed until program exit.
-  ///
-  /// Set [autoFlush] to false for high-performance scenarios where you want
-  /// to control flushing manually.
+  /// OpenTUI writes and flushes the frame itself, natively, and Dart's own
+  /// stdout writes are synchronous, so rendering never flushes Dart's stdout.
+  /// An asynchronous flush there would bind the sink, rejecting a program's
+  /// own write that follows the frame, and its failure would escape as an
+  /// unhandled error. [autoFlush] is accepted and has no effect.
   ///
   /// **Note**: After calling render(), the current buffer is invalidated.
   /// Any subsequent operations on the old buffer will throw [StateError].
@@ -162,30 +159,21 @@ class Renderer {
     _checkNotDisposed();
     try {
       _bindings.render(_handle, force);
-      final shouldFlush = autoFlush ?? _autoFlush;
-      if (shouldFlush) {
-        stdout.flush();
-      }
     } finally {
       // OpenTUI may have cleared or otherwise mutated the frame before it
       // reports failure. Never let callers reuse a potentially stale native
-      // view, including when rendering or flushing throws.
+      // view, including when rendering throws.
       _invalidateBorrowedBuffers();
     }
   }
 
-  /// Sets the default auto-flush behavior for this renderer.
-  ///
-  /// When [enabled] is true (default), stdout.flush() is called automatically
-  /// after each render() call. This ensures immediate output visibility in TTY
-  /// environments but may impact performance in high-frequency rendering.
-  ///
-  /// Set to false when the caller owns the output-flush schedule.
+  /// Sets the value [autoFlush] reports. It has no effect on rendering: see
+  /// [render].
   void setAutoFlush(bool enabled) {
     _autoFlush = enabled;
   }
 
-  /// Gets the current auto-flush setting.
+  /// The value last passed to [setAutoFlush]; it has no effect on rendering.
   bool get autoFlush => _autoFlush;
 
   /// Sets the terminal background color to [color].
