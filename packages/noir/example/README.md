@@ -92,6 +92,7 @@ for step-by-step code changes, screenshots, and complete runnable checkpoints.
 | Run | Learn |
 | --- | --- |
 | `dart run example/inline_progress.dart` | One live `InlineHost` row on stderr while the report goes to stdout, with plain lines outside a terminal. |
+| `dart run example/new_project.dart` | A three-question `PromptSession` wizard with validation, receipts, cancellation, and defaults outside a terminal. |
 
 ## Advanced and reference
 
@@ -120,8 +121,9 @@ Type locators match `runtimeType` exactly (`Select<String>`, not
 Select or table glyphs.
 
 `example/bindings_validation.dart` needs a real terminal stdin lease and exits
-with code 70 under drive mode. `example/inline_progress.dart` is not a
-full-screen app and has no drive-mode session.
+with code 70 under drive mode. `example/inline_progress.dart` and
+`example/new_project.dart` are not full-screen apps and have no drive-mode
+session.
 
 Tree inspection is part of the supported advanced API:
 

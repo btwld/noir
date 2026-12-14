@@ -276,6 +276,7 @@ final class PromptSession {
   final Stream<void> Function() _interrupts;
   final _SessionInput _input;
 
+  final _TypedLines _lines = _TypedLines();
   _OpenQuestion<Object?>? _active;
   bool _closed = false;
 
@@ -1353,13 +1354,6 @@ final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
   // Cancelled when the question releases the terminal.
   // ignore: cancel_subscriptions
   StreamSubscription<List<int>>? _subscription;
-  final StringBuffer _line = StringBuffer();
-  // Decodes for as long as the question reads; nothing is left to flush
-  // when it ends, since a partial line is never an answer.
-  // ignore: close_sinks
-  late final ByteConversionSink _decoder = utf8.decoder.startChunkedConversion(
-    _LineSink(_handleText),
-  );
   bool? _savedEcho;
 
   @override
@@ -1371,22 +1365,10 @@ final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
       input.echoMode = false;
     }
     session._output.write(question.ask());
-    _subscription = input.listen(_decoder.add);
-  }
-
-  void _handleText(String text) {
-    for (final unit in text.split('')) {
-      if (_done) return;
-      if (unit == '\n') {
-        final line = _line.toString();
-        _line.clear();
-        _handleLine(
-          line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
-        );
-      } else {
-        _line.write(unit);
-      }
-    }
+    session._lines.onLine = _handleLine;
+    _subscription = input.listen(session._lines.add);
+    // Lines typed ahead of this question answer it first.
+    session._lines.drain();
   }
 
   void _handleLine(String line) {
@@ -1409,6 +1391,7 @@ final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
   @override
   FirstErrorRecorder release({required String? receipt}) {
     final failures = FirstErrorRecorder();
+    if (session._lines.onLine == _handleLine) session._lines.onLine = null;
     final subscription = _subscription;
     _subscription = null;
     failures.attempt(() => subscription?.cancel().ignore());
@@ -1435,11 +1418,52 @@ final class _PlainOpenQuestion<T> extends _OpenQuestion<T> {
   };
 }
 
-/// Splits decoded text into the pieces it arrives in; [_PlainOpenQuestion]
-/// does the line splitting so that a question that ends mid-chunk leaves
-/// the rest unread.
-final class _LineSink implements Sink<String> {
-  _LineSink(this._onText);
+/// The lines typed in accessible mode, kept across questions.
+///
+/// A line typed before the question it answers is asked, or several lines
+/// read at once, wait here for the next question instead of being lost, and
+/// a character split across two reads is decoded whole.
+final class _TypedLines {
+  final StringBuffer _pending = StringBuffer();
+
+  // Decodes for the life of the session; a partial line is never an answer,
+  // so nothing is left to flush when it ends.
+  // ignore: close_sinks
+  late final ByteConversionSink _decoder = utf8.decoder.startChunkedConversion(
+    _TextSink(_receive),
+  );
+
+  /// Receives each complete line, without its line break, while a question
+  /// is open.
+  void Function(String line)? onLine;
+
+  /// Decodes [bytes] read from the input.
+  void add(List<int> bytes) => _decoder.add(bytes);
+
+  void _receive(String text) {
+    _pending.write(text);
+    drain();
+  }
+
+  /// Hands complete lines to [onLine] until it is cleared or none is left.
+  void drain() {
+    while (true) {
+      final handler = onLine;
+      if (handler == null) return;
+      final text = _pending.toString();
+      final end = text.indexOf('\n');
+      if (end < 0) return;
+      _pending
+        ..clear()
+        ..write(text.substring(end + 1));
+      final line = text.substring(0, end);
+      handler(line.endsWith('\r') ? line.substring(0, line.length - 1) : line);
+    }
+  }
+}
+
+final class _TextSink implements Sink<String> {
+  _TextSink(this._onText);
 
   final void Function(String text) _onText;
 

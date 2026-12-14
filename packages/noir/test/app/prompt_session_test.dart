@@ -548,6 +548,18 @@ void main() {
       await session.close();
     });
 
+    test('lines read together answer the questions in turn', () async {
+      final t = _Terminal();
+      final session = t.open(accessible: true);
+      final first = session.text('First');
+      t.input.add([...utf8.encode('one\ntw'), 0xc3]);
+      t.input.add([0xa9, ...utf8.encode('\nthree\n')]);
+      expect(await first, const PromptAnswered('one'));
+      expect(await session.text('Second'), const PromptAnswered('twé'));
+      expect(await session.text('Third'), const PromptAnswered('three'));
+      await session.close();
+    });
+
     test('a sensitive answer is read without echo', () async {
       final t = _Terminal();
       final session = t.open(accessible: true);
