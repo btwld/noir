@@ -119,6 +119,8 @@ void main() {
       controller.dispose();
     }
   });
+  // ListView's item builder takes the selected flag positionally.
+  // ignore: avoid_positional_boolean_parameters
   Widget listItem(BuildContext context, int index, bool selected) =>
       const SizedBox(width: 1, height: 1);
   _expect<ArgumentError>('list-view-item-extent', () {

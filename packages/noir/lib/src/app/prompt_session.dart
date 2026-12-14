@@ -338,8 +338,8 @@ final class PromptSession {
     required bool initialValue,
   }) => _ask(
     () => _accessible
-        ? _PlainConfirm(message, initialValue)
-        : _ConfirmQuestion(message, initialValue),
+        ? _PlainConfirm(message, initialValue: initialValue)
+        : _ConfirmQuestion(message, value: initialValue),
   );
 
   /// Asks the user to choose one of [options].
@@ -1218,7 +1218,7 @@ Widget _header(String message, {required bool rejected, String? note}) =>
     );
 
 final class _ConfirmQuestion extends _InteractiveQuestion<bool> {
-  _ConfirmQuestion(super.message, this.value);
+  _ConfirmQuestion(super.message, {required this.value});
 
   bool value;
 
@@ -1701,7 +1701,7 @@ final class _TextSink implements Sink<String> {
 }
 
 final class _PlainConfirm extends _PlainQuestion<bool> {
-  _PlainConfirm(super.message, this.initialValue);
+  _PlainConfirm(super.message, {required this.initialValue});
 
   final bool initialValue;
 
