@@ -350,29 +350,45 @@ void main() {
     }
   });
 
-  test('theme demo swaps every chrome token with one keypress', () async {
+  test('theme demo cycles dark, light, and a custom palette', () async {
     final app = createTuiTestApp(const ThemeDemoApp(), width: 60, height: 14);
     try {
       await _settle(app);
-      expect(_render(app), contains('midnight'));
-      final midnight = app.captureFrame();
-      final midnightTitle = midnight.findText('Theme demo').single;
-      expect(
-        midnight.getForegroundColor(midnightTitle.x, midnightTitle.y),
-        Color.white,
-      );
+      Color titleColor() {
+        final frame = app.captureFrame();
+        final title = frame.findText('Theme demo').single;
+        return frame.getForegroundColor(title.x, title.y);
+      }
+
+      // The buffer keeps 8-bit channels.
+      Matcher near(Color color) => isA<Color>()
+          .having((c) => c.r, 'r', closeTo(color.r, 1 / 255))
+          .having((c) => c.g, 'g', closeTo(color.g, 1 / 255))
+          .having((c) => c.b, 'b', closeTo(color.b, 1 / 255));
+      Color surfaceColor() => app.captureFrame().getBackgroundColor(0, 0);
+
+      expect(_render(app), contains('dark'));
+      expect(titleColor(), near(ThemeData.dark.text));
+      expect(surfaceColor(), near(ThemeData.dark.surface));
 
       app.mockInput.typeText('t');
       await _settle(app);
-
-      final sunset = app.captureFrame();
-      expect(_render(app), contains('sunset'));
-      final sunsetTitle = sunset.findText('Theme demo').single;
+      expect(_render(app), contains('light'));
       expect(
-        sunset.getForegroundColor(sunsetTitle.x, sunsetTitle.y),
-        isNot(Color.white),
+        titleColor(),
+        near(ThemeData.light.text),
         reason: 'the scaffold title reads the swapped text token',
       );
+      expect(surfaceColor(), near(ThemeData.light.surface));
+
+      app.mockInput.typeText('t');
+      await _settle(app);
+      expect(_render(app), contains('sunset'));
+      expect(titleColor(), isNot(ThemeData.dark.text));
+
+      app.mockInput.typeText('t');
+      await _settle(app);
+      expect(_render(app), contains('dark'));
     } finally {
       app.dispose();
     }

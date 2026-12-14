@@ -53,7 +53,7 @@ for step-by-step code changes, screenshots, and complete runnable checkpoints.
 | `dart run example/layout_basics.dart` | `Container`, `Row`, `Column`, spacing, and flex. |
 | `dart run example/layout_demo.dart` | Alignment and nested flex layouts in a scrollable specimen. |
 | `dart run example/inherited_example.dart` | Inherited dependencies and visible rebuild propagation. |
-| `dart run example/theme_demo.dart` | Whole-subtree `ThemeData` changes. |
+| `dart run example/theme_demo.dart` | Whole-subtree `ThemeData` changes across the dark, light, and a custom palette. |
 | `dart run example/framework_primitives.dart` | Notifiers, shortcuts/actions, `GlobalKey`, rich text, and local pointer coordinates. |
 | `dart run example/image_demo.dart` | Embedded RGBA sizing and deterministic drive-mode fallback. |
 
