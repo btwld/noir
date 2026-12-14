@@ -113,6 +113,10 @@ class ListView extends StatefulWidget {
   final int? selectedIndex;
 
   /// Whether to reserve the last column for scroll-direction arrows.
+  ///
+  /// The up arrow marks the list's first row while items sit above the
+  /// window, and the down arrow its last row while items sit below. A
+  /// one-row list shows the down arrow when both apply.
   final bool showScrollIndicator;
 
   /// Fill painted behind the whole list. Falls back to [ThemeData.surface]
@@ -394,18 +398,7 @@ class _ListViewState extends State<ListView>
       rows = Row(
         children: [
           Expanded(child: rows),
-          SizedBox(
-            width: 1,
-            child: Column(
-              children: [
-                for (var row = 0; row < _visibleRows; row++)
-                  Text(
-                    _indicatorGlyph(row),
-                    style: TextStyle(color: palette.text),
-                  ),
-              ],
-            ),
-          ),
+          SizedBox(width: 1, child: _indicatorGutter(palette.text)),
         ],
       );
     }
@@ -434,20 +427,36 @@ class _ListViewState extends State<ListView>
     );
   }
 
-  /// Arrow for one row of the indicator gutter. The bottom row wins when the
-  /// list is only one row tall and can scroll both ways.
+  /// The indicator gutter: an up arrow on the list's first row while items
+  /// sit above the window and a down arrow on its last row while items sit
+  /// below. The edges are the list's own rows, not item slots, so a window of
+  /// multi-row items still marks its bottom edge. The bottom row wins when the
+  /// list is only one row tall and can scroll both ways. A list with no room
+  /// for a whole item shows no window, so it paints no arrow either.
   ///
   /// The arrows are ambiguous-width and the blank is narrow, so this gutter
   /// mixes Icons width groups, matching `Select`. See the note there: the cost
   /// lands only under ambiguous-doubling, where the surrounding chrome has
   /// already shifted.
-  String _indicatorGlyph(int row) {
-    final isLast = row == _visibleRows - 1;
-    if (isLast && _viewport.scrollOffset < _viewport.maxScrollOffset) {
-      return Icons.triangleDown;
+  Widget _indicatorGutter(Color color) {
+    final rows = _visibleRows == 0 ? 0 : widget.height;
+    final start = _viewport.scrollOffset;
+    final hasAbove = start > 0;
+    final hasBelow = start + _visibleRows < widget.itemCount;
+    final style = TextStyle(color: color);
+    String glyph(int row) {
+      if (row == rows - 1 && hasBelow) return Icons.triangleDown;
+      if (row == 0 && hasAbove) return Icons.triangleUp;
+      return ' ';
     }
-    if (row == 0 && _viewport.scrollOffset > 0) return Icons.triangleUp;
-    return ' ';
+
+    return Column(
+      children: [
+        if (rows > 0) Text(glyph(0), style: style),
+        if (rows > 2) SizedBox(height: rows - 2),
+        if (rows > 1) Text(glyph(rows - 1), style: style),
+      ],
+    );
   }
 }
 
