@@ -80,7 +80,9 @@ class Slider extends StatefulWidget {
   /// and mutes to [ThemeData.scrollbarThumb] otherwise, so the accent marks
   /// the slider that owns the keyboard. An explicit color applies whether or
   /// not the slider has focus, as `Panel.borderColor` does: the caller chose
-  /// it against their track, and the grip still marks focus. A disabled
+  /// it against their track, and the grip still marks focus. On an explicit
+  /// color the grip is black or white, whichever contrasts more with the
+  /// thumb as it shows over the track, translucent or not. A disabled
   /// slider paints [ThemeData.textMuted] either way.
   final Color? thumbColor;
 
@@ -220,6 +222,7 @@ final class _SliderState extends State<Slider>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final trackColor = widget.trackColor ?? theme.scrollbarTrack;
     return Shortcuts(
       shortcuts: _shortcuts,
       child: Actions(
@@ -243,7 +246,7 @@ final class _SliderState extends State<Slider>
               viewportSize:
                   widget.viewportSize ?? (widget.max - widget.min) * 0.1,
               axis: widget.axis,
-              trackColor: widget.trackColor ?? theme.scrollbarTrack,
+              trackColor: trackColor,
               thumbColor: !_enabled
                   ? theme.textMuted
                   : widget.thumbColor ??
@@ -252,7 +255,7 @@ final class _SliderState extends State<Slider>
                   ? null
                   : widget.thumbColor == null
                   ? theme.accentForeground
-                  : _legibleOn(widget.thumbColor!),
+                  : _legibleOn(_over(widget.thumbColor!, trackColor)),
               metrics: _metrics,
             ),
           ),
@@ -459,6 +462,22 @@ final class _RenderSlider extends RenderBox {
       );
     }
   }
+}
+
+/// [top] blended over [bottom], as the cell buffer blends a translucent fill
+/// over the one under it.
+Color _over(Color top, Color bottom) {
+  if (top.a >= 1) return top;
+  final alpha = top.a + bottom.a * (1 - top.a);
+  if (alpha <= 0) return bottom;
+  double channel(double upper, double lower) =>
+      ((upper * top.a + lower * bottom.a * (1 - top.a)) / alpha).clamp(0, 1);
+  return Color(
+    channel(top.r, bottom.r),
+    channel(top.g, bottom.g),
+    channel(top.b, bottom.b),
+    alpha,
+  );
 }
 
 /// Black or white, whichever has the higher WCAG contrast against [fill].

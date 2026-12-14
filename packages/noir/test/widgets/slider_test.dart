@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:noir/noir.dart';
 import 'package:test/test.dart';
 
@@ -365,6 +367,48 @@ void main() {
       expect(row[2].background, isNot(row[5].background));
     });
 
+    // The grip is legible against the fill the cell shows: a translucent
+    // thumb blended over the track, not the thumb's own color.
+    for (final (name, track, thumb, grip) in [
+      (
+        'a dark translucent thumb on a light track',
+        Color.white,
+        const Color(0, 0, 0, 0.25),
+        Color.black,
+      ),
+      (
+        'a light translucent thumb on a dark track',
+        Color.black,
+        const Color(1, 1, 1, 0.25),
+        Color.white,
+      ),
+    ]) {
+      test('the grip stays legible on $name', () async {
+        final (app, _, _) = await pumpPair(
+          viewportSize: 100,
+          trackColor: track,
+          thumbColor: thumb,
+        );
+        final row = app.captureFrame().cells[0];
+        final fill = Color.lerp(
+          track,
+          Color(thumb.r, thumb.g, thumb.b),
+          thumb.a,
+        );
+        expect(row[2].char, '\u2503');
+        expect(row[2].foreground.toHex(), grip.toHex());
+        // The thumb is blended once, the same under the grip as beside it.
+        for (final x in [0, 1, 2, 3, 4]) {
+          expect(row[x].background.toHex(), fill.toHex(), reason: 'cell $x');
+        }
+        expect(row[5].background.toHex(), track.toHex());
+        expect(
+          _contrast(row[2].foreground, row[2].background),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
+    }
+
     for (final (name, thumb, grip) in [
       ('light', Color.white, Color.black),
       ('dark', Color.blue, Color.white),
@@ -527,4 +571,20 @@ void main() {
       capture.dispose();
     }
   });
+}
+
+/// The WCAG contrast ratio between two opaque colors.
+double _contrast(Color a, Color b) {
+  double luminance(Color color) {
+    double linear(double channel) => channel <= 0.04045
+        ? channel / 12.92
+        : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+    return 0.2126 * linear(color.r) +
+        0.7152 * linear(color.g) +
+        0.0722 * linear(color.b);
+  }
+
+  final la = luminance(a);
+  final lb = luminance(b);
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
 }
