@@ -261,11 +261,12 @@ class NoirDriver {
       final launched = await acquireBeforeDeadline<Process>(
         started,
         deadline: deadline,
-        release: (lateProcess) => _ownProcess(
+        // A start that lands after the deadline is owned only to end it.
+        release: (lateProcess) => (_ownProcess(
           lateProcess,
           workspace,
           () => null,
-        ).closed.then<void>((_) {}),
+        )..terminate()).closed.then<void>((_) {}),
         operation: 'Starting the driven process',
       );
       final owned = shutdown = _ownProcess(launched, workspace, () => service);

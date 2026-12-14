@@ -132,8 +132,8 @@ void main() {
       var deletions = 0;
       await expectLater(
         _launchTracked(
-          // Spent before the process has even started, so the start lands
-          // after the launch has already failed.
+          // Spent before the app can publish its service, so the launch
+          // fails while it owns a running process.
           timeout: Duration.zero,
           onDelete: () {
             deletions++;
