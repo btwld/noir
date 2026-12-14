@@ -36,6 +36,7 @@ TuiBinding createTuiBindingForTesting({
   TerminalInputDriverFactory? inputDriverFactory,
   void Function(int exitCode)? exitProcess,
   void Function(int exitCode)? onExitRequested,
+  void Function(Renderer renderer)? renderFrame,
 }) => TuiBinding._(
   width: width,
   height: height,
@@ -47,6 +48,7 @@ TuiBinding createTuiBindingForTesting({
   inputDriverFactory: inputDriverFactory,
   exitProcess: exitProcess,
   onExitRequested: onExitRequested,
+  renderFrame: renderFrame,
 );
 
 /// Runs [app] through a [TuiBinding] with injectable terminal seams for tests.
@@ -153,9 +155,11 @@ final class TuiBinding {
     void Function(int exitCode)? onExitRequested,
     void Function()? beginFrame,
     void Function(Buffer? painted)? endFrame,
+    void Function(Renderer renderer)? renderFrame,
     Color clearColor = Color.black,
   }) : _beginFrame = beginFrame,
        _endFrame = endFrame,
+       _renderFrame = renderFrame ?? _renderToTerminal,
        _clearColor = clearColor {
     SchedulerBinding? scheduler;
     BuildOwner? owner;
@@ -237,6 +241,7 @@ final class TuiBinding {
   late final RenderView _renderView;
   final void Function()? _beginFrame;
   final void Function(Buffer? painted)? _endFrame;
+  final void Function(Renderer renderer) _renderFrame;
   final Color _clearColor;
   Element? _root;
   int _frameCount = 0;
@@ -319,10 +324,44 @@ final class TuiBinding {
     _session.disableKittyKeyboard();
   }
 
+  static void _renderToTerminal(Renderer renderer) =>
+      renderer.render(force: true);
+
+  /// Runs one frame and decides what a failure that escapes it costs.
+  ///
+  /// The error always propagates unchanged, with its original stack trace.
+  /// Before it does, the binding stops for good — disposing the tree and
+  /// restoring the terminal as far as it can — in two cases:
+  ///
+  /// - Presenting the frame failed. Output is broken, so keeping the tree
+  ///   alive would only fail again on the next frame.
+  /// - The session set up the terminal with a renderer it owns, and no zone
+  ///   will catch the error. An uncaught error ends the isolate, and a
+  ///   process that ends in raw mode on the alternate screen leaves the
+  ///   user's shell unusable.
+  ///
+  /// Otherwise the binding keeps running: a guarded zone, a headless or
+  /// borrowed-renderer host, or an inline host may recover, and the build
+  /// owner has kept the work the failed frame never reached.
   void _drawFrame(Duration timestamp) {
     final root = _root;
     if (root == null) return;
+    var presenting = false;
+    try {
+      _runFrame(timestamp, () => presenting = true);
+    } on Object {
+      if (!_disposed &&
+          !_disposing &&
+          (presenting ||
+              (_session.ownsTerminal &&
+                  Zone.current.inSameErrorZone(Zone.root)))) {
+        _stopAfterFailure();
+      }
+      rethrow;
+    }
+  }
 
+  void _runFrame(Duration timestamp, void Function() willPresent) {
     // Nothing of this frame is in flight yet, so the host may resize this
     // binding here, or dispose it.
     _beginFrame?.call();
@@ -351,11 +390,26 @@ final class TuiBinding {
     final endFrame = _endFrame;
     if (endFrame != null) {
       endFrame(painted);
-    } else if (painted != null) {
-      renderer?.render(force: true);
+    } else if (painted != null && renderer != null) {
+      willPresent();
+      _renderFrame(renderer);
     }
     if (painted != null) {
       _frameCount++;
+    }
+  }
+
+  /// Ends the binding after a frame failure, without replacing that error.
+  void _stopAfterFailure() {
+    if (_walkingTree) {
+      // A frame flushed from inside another one's walk: the outer walk still
+      // uses the tree, so leave the decision to the outer frame.
+      return;
+    }
+    try {
+      dispose();
+    } on Object {
+      // Restoration is best effort; the frame failure stays primary.
     }
   }
 

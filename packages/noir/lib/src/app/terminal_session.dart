@@ -212,6 +212,12 @@ class TerminalSession {
   /// Whether this session is headless.
   bool get isHeadless => _isHeadless;
 
+  /// Whether this session set up the terminal with a renderer it created.
+  ///
+  /// Such a session is the only owner that can put the terminal back, so a
+  /// failure no one else will handle must reach [close] first.
+  bool get ownsTerminal => _ownsRenderer && _terminalSetupAttempted;
+
   /// The renderer owned or borrowed by this session.
   Renderer? get renderer => _renderer;
 
