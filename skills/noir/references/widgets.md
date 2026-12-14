@@ -879,7 +879,11 @@ viewport-based option list. `TabSelect` is the horizontal navigation surface.
 `Slider` is controlled: it proposes a value through `onChanged`, and the
 caller rebuilds with that value. A null callback disables pointer and keyboard
 input. It supports either `Axis`, pointer drag, arrows, PageUp/PageDown,
-Home/End, `step`, and a viewport-sized thumb.
+Home/End, `step`, and a viewport-sized thumb. A focused slider draws a grip
+in the middle of its thumb, so focus does not rely on color. Without a
+`thumbColor`, the thumb is the accent while focused and the scrollbar thumb
+color otherwise; an explicit `thumbColor` applies in both focus states, and a
+disabled slider is muted.
 
 ```dart
 Slider(

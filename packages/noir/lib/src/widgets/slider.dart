@@ -28,6 +28,11 @@ import 'theme.dart';
 /// [onChanged]. Arrow keys, PageUp/PageDown, Home, and End act while the
 /// slider has focus, and a primary press takes focus. Pointer input maps the
 /// track's first cell to [min] and its last cell to [max].
+///
+/// While an enabled slider has focus, its thumb carries a grip, a heavy line
+/// across the track in the middle of the thumb, so the slider that takes the
+/// arrow keys is marked without relying on color. The default thumb also
+/// changes color with focus; see [thumbColor].
 class Slider extends StatefulWidget {
   /// Configures a slider over the inclusive [min]–[max] range.
   const Slider({
@@ -69,12 +74,14 @@ class Slider extends StatefulWidget {
   /// Track fill, defaulting to [ThemeData.scrollbarTrack].
   final Color? trackColor;
 
-  /// Thumb fill while the slider has focus, defaulting to
-  /// [ThemeData.accent].
+  /// Thumb fill of an enabled slider, in both focus states.
   ///
-  /// An unfocused slider mutes its thumb to [ThemeData.scrollbarThumb], so the
-  /// accent marks the slider that owns the keyboard. A disabled slider paints
-  /// [ThemeData.textMuted].
+  /// When null, the thumb is [ThemeData.accent] while the slider has focus
+  /// and mutes to [ThemeData.scrollbarThumb] otherwise, so the accent marks
+  /// the slider that owns the keyboard. An explicit color applies whether or
+  /// not the slider has focus, as `Panel.borderColor` does: the caller chose
+  /// it against their track, and the grip still marks focus. A disabled
+  /// slider paints [ThemeData.textMuted] either way.
   final Color? thumbColor;
 
   /// Caller-owned focus node, or null for widget ownership.
@@ -237,9 +244,13 @@ final class _SliderState extends State<Slider>
               trackColor: widget.trackColor ?? theme.scrollbarTrack,
               thumbColor: !_enabled
                   ? theme.textMuted
-                  : _focused
-                  ? widget.thumbColor ?? theme.accent
-                  : theme.scrollbarThumb,
+                  : widget.thumbColor ??
+                        (_focused ? theme.accent : theme.scrollbarThumb),
+              gripColor: !_enabled || !_focused
+                  ? null
+                  : widget.thumbColor == null
+                  ? theme.accentForeground
+                  : _legibleOn(widget.thumbColor!),
               metrics: _metrics,
             ),
           ),
@@ -258,6 +269,7 @@ final class _SliderLeaf extends RenderObjectWidget {
     required this.axis,
     required this.trackColor,
     required this.thumbColor,
+    required this.gripColor,
     required this.metrics,
   });
 
@@ -268,6 +280,7 @@ final class _SliderLeaf extends RenderObjectWidget {
   final Axis axis;
   final Color trackColor;
   final Color thumbColor;
+  final Color? gripColor;
   final _SliderMetrics metrics;
 
   @override
@@ -280,6 +293,7 @@ final class _SliderLeaf extends RenderObjectWidget {
     axis: axis,
     trackColor: trackColor,
     thumbColor: thumbColor,
+    gripColor: gripColor,
     metrics: metrics,
   );
 
@@ -294,6 +308,7 @@ final class _SliderLeaf extends RenderObjectWidget {
       ..axis = axis
       ..trackColor = trackColor
       ..thumbColor = thumbColor
+      ..gripColor = gripColor
       ..metrics = metrics;
   }
 }
@@ -307,6 +322,7 @@ final class _RenderSlider extends RenderBox {
     required Axis axis,
     required Color trackColor,
     required Color thumbColor,
+    required Color? gripColor,
     required _SliderMetrics metrics,
   }) : _value = value,
        _min = min,
@@ -315,6 +331,7 @@ final class _RenderSlider extends RenderBox {
        _axis = axis,
        _trackColor = trackColor,
        _thumbColor = thumbColor,
+       _gripColor = gripColor,
        _metrics = metrics;
 
   double _value;
@@ -324,6 +341,7 @@ final class _RenderSlider extends RenderBox {
   Axis _axis;
   Color _trackColor;
   Color _thumbColor;
+  Color? _gripColor;
   _SliderMetrics _metrics;
 
   set value(double value) {
@@ -368,6 +386,12 @@ final class _RenderSlider extends RenderBox {
     markNeedsPaint();
   }
 
+  set gripColor(Color? value) {
+    if (_gripColor == value) return;
+    _gripColor = value;
+    markNeedsPaint();
+  }
+
   set metrics(_SliderMetrics value) => _metrics = value;
 
   @override
@@ -402,8 +426,9 @@ final class _RenderSlider extends RenderBox {
     final travel = math.max(0, extent - thumbExtent);
     final ratio = range <= 0 ? 0.0 : ((_value - _min) / range).clamp(0.0, 1.0);
     final start = (travel * ratio).round();
+    final horizontal = _axis == Axis.horizontal;
     context.canvas.fillRect(
-      _axis == Axis.horizontal
+      horizontal
           ? Rect.fromLTWH(
               origin.dx + start,
               origin.dy,
@@ -418,7 +443,34 @@ final class _RenderSlider extends RenderBox {
             ),
       _thumbColor,
     );
+    final grip = _gripColor;
+    if (grip == null) return;
+    // One heavy line across the track, in the middle cell of the thumb, or
+    // the earlier of the two middle cells of an even thumb.
+    final middle = start + (thumbExtent - 1) ~/ 2;
+    final across = horizontal ? size.height : size.width;
+    for (var i = 0; i < across; i++) {
+      context.canvas.drawText(
+        horizontal ? '\u2503' : '\u2501',
+        horizontal ? origin + Offset(middle, i) : origin + Offset(i, middle),
+        grip,
+      );
+    }
   }
+}
+
+/// Black or white, whichever has the higher WCAG contrast against [fill].
+Color _legibleOn(Color fill) {
+  double linear(double channel) => channel <= 0.04045
+      ? channel / 12.92
+      : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+  final luminance =
+      0.2126 * linear(fill.r) +
+      0.7152 * linear(fill.g) +
+      0.0722 * linear(fill.b);
+  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
+      ? Color.black
+      : Color.white;
 }
 
 final class _SliderMetrics {
