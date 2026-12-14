@@ -80,6 +80,11 @@ sits in the visual center of that cell, so every rule already shows about
 half a cell of air on each side. That air is optical. It is not missing
 padding, and it is not a vertical-alignment bug.
 
+Defaults follow the [design conventions](AGENTS.md#design-conventions):
+compact, readable on dark and light terminals, and legible without color.
+State is never carried by color alone; a symbol, a weight, or a position
+carries it too.
+
 ### Cell rules
 
 1. The unit is one cell. Sizes, gaps, and insets are integers.
@@ -141,11 +146,14 @@ shrink-wrapped:
 | `ScrollBox` | One overflowing child. Scrollbar in the last column. Chronological tail following is controller-owned and opt-in. |
 | `Focus` / `FocusScope` | Focused lists use `selectedBackground`. Accent border marks keyboard ownership. |
 | `PointerListener` | `MouseEvent.localPosition` only. |
+| `InlineHost` | One row beside the program's output, one column narrower than the terminal. |
+| `PromptSession` | Rows below the cursor on stderr, one column narrower than the terminal. `◆` asks, `▲` rejects with the reason below, `◇` answers, `■` cancels; each question leaves a one-line receipt. No alternate screen, no mouse. |
 | Example `DemoScaffold` | Surface fills the terminal. Title inset 2, 1. Not a public `Scaffold`. |
 
 Exempt: `counter`, `like_reactor`, `inherited_example`, `bindings_validation`.
 `layout_*` and `chat_demo` keep their own frames. `inline_progress` draws one
-row beside the program's own output, not a screen.
+row beside the program's own output, and `new_project` asks its questions
+below the cursor; neither is a screen.
 
 ### Catalog pass
 

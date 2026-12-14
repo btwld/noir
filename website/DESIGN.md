@@ -95,6 +95,13 @@ This is a browser documentation system. It does not prescribe the appearance of
 applications built with Noir. Terminal styling is reserved for output. It is
 never page chrome or decoration.
 
+The terminal output the site shows follows its own rules: the
+[terminal component language](../GOALS.md#terminal-component-language) and the
+[design conventions](../AGENTS.md#design-conventions) drawn from Lip Gloss,
+Bubbles, Huh, Clack, and Flutter. A page that explains why a component looks or
+behaves as it does names the convention it follows instead of inventing a
+site-specific reason.
+
 Blue is a signal, not a theme color. Use it for process numbers or a small
 evidence marker. Links, headings, cards, and whole page regions do not become
 blue by default.

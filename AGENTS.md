@@ -41,6 +41,28 @@ No widget may call FFI directly. Render-object paint methods use
 `PaintingContext`, not `Buffer`. Finalizers are safety nets; explicit lifecycle
 methods remain the primary resource owner.
 
+## Design conventions
+
+Defaults look and behave the way an experienced terminal user already
+expects, whether the program is a plain command, a short wizard, or a
+full-screen app: compact, readable on dark and light terminals, and still
+legible without color. Before designing a component, a default, or an
+interaction, look at how established terminal libraries solve it and
+follow the convention they share:
+
+- Charm's Lip Gloss for typography, spacing, and adaptive color.
+- Charm's Bubbles for controls such as lists, text inputs, spinners, and
+  progress bars.
+- Charm's Huh for prompts, forms, and plain-line accessible modes.
+- Clack for prompt states (active, answered, cancelled, rejected) and the
+  receipts they leave in the scrollback.
+- Flutter for naming, lifecycle, and the ownership of state and
+  controllers.
+
+When Noir departs from that shared convention, its API documentation says
+why. The [terminal component language](GOALS.md#terminal-component-language)
+turns these conventions into cell rules for Noir's own widgets.
+
 ## Supported package surfaces
 
 - `package:noir/noir.dart`: applications and widgets, including `TuiApp`.
