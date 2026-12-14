@@ -224,6 +224,64 @@ void main() {
     expect(snapshot.requireData, 2);
   });
 
+  test('useFuture ignores an error from a replaced future', () async {
+    final host = TestElementHost();
+    final first = Completer<int>();
+    final second = Completer<int>();
+    addTearDown(host.dispose);
+    var current = first.future;
+    var builds = 0;
+    late AsyncSnapshot<int> snapshot;
+
+    Widget buildRoot() => SignalBuilder(
+      builder: (context) {
+        builds++;
+        snapshot = useFuture<int>(current);
+        return const Container();
+      },
+    );
+
+    host.mount(buildRoot());
+    current = second.future;
+    host.update(buildRoot());
+    expect(builds, 2);
+
+    first.completeError(StateError('stale'));
+    await Future<void>.delayed(Duration.zero);
+    host.pumpBuild();
+
+    expect(builds, 2, reason: 'a stale error requests no rebuild');
+    expect(snapshot.connectionState, ConnectionState.waiting);
+    expect(snapshot.hasError, isFalse);
+  });
+
+  test('useFuture ignores a late value or error after disposal', () async {
+    final host = TestElementHost();
+    final value = Completer<int>();
+    final error = Completer<int>();
+    var builds = 0;
+
+    host.mount(
+      SignalBuilder(
+        builder: (context) {
+          builds++;
+          useFuture<int>(value.future);
+          useFuture<int>(error.future);
+          return const Container();
+        },
+      ),
+    );
+    host.dispose();
+
+    // A callback that reached HookState.setState would throw here, and the
+    // test zone would report it as an uncaught error.
+    value.complete(1);
+    error.completeError(StateError('late'));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(builds, 1);
+  });
+
   test('useFuture reports errors with their stack traces', () async {
     final host = TestElementHost();
     final completer = Completer<int>();
@@ -414,6 +472,66 @@ void main() {
     await controller.close();
   });
 
+  test(
+    'useStream ignores events a cancelled subscription still delivers',
+    () async {
+      final host = TestElementHost();
+      final first = _LeakyStream<int>();
+      final second = _LeakyStream<int>();
+      addTearDown(() async {
+        await first.close();
+        await second.close();
+      });
+      Stream<int> current = first;
+      var builds = 0;
+      late AsyncSnapshot<int> snapshot;
+
+      Widget buildRoot() => SignalBuilder(
+        builder: (context) {
+          builds++;
+          snapshot = useStream<int>(current);
+          return const Container();
+        },
+      );
+
+      host.mount(buildRoot());
+      first.add(1);
+      host.pumpBuild();
+      expect(builds, 2);
+      expect(snapshot.requireData, 1);
+
+      current = second;
+      host.update(buildRoot());
+      expect(builds, 3);
+      expect(<int>[first.cancelCount, second.cancelCount], <int>[1, 0]);
+
+      // The replaced subscription ignored its cancellation and still delivers.
+      first
+        ..add(2)
+        ..addError(StateError('stale'));
+      await first.close();
+      host.pumpBuild();
+      expect(builds, 3, reason: 'stale events request no rebuild');
+      expect(snapshot.connectionState, ConnectionState.waiting);
+      expect(snapshot.requireData, 1);
+
+      host.dispose();
+      expect(
+        <int>[first.cancelCount, second.cancelCount],
+        <int>[1, 1],
+        reason: 'each subscription is cancelled exactly once',
+      );
+
+      // Delivering to a disposed hook must neither rebuild nor throw.
+      second
+        ..add(3)
+        ..addError(StateError('late'));
+      await second.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(builds, 3);
+    },
+  );
+
   test('AsyncSnapshot requireData rethrows the stored error', () {
     final error = StateError('failed');
     final snapshot = AsyncSnapshot<int>.withError(
@@ -444,4 +562,52 @@ final class _DisposableNotifier extends ChangeNotifier {
     disposed = true;
     super.dispose();
   }
+}
+
+/// A stream whose subscriptions count cancellations but keep delivering.
+///
+/// It stands in for a source that ignores or delays cancellation, so only the
+/// hook's own stale-callback guard can keep its events out.
+final class _LeakyStream<T> extends Stream<T> {
+  final StreamController<T> _events = StreamController<T>.broadcast(sync: true);
+
+  /// How many times a hook cancelled a subscription to this stream.
+  int cancelCount = 0;
+
+  void add(T value) => _events.add(value);
+
+  void addError(Object error) => _events.addError(error);
+
+  Future<void> close() => _events.close();
+
+  @override
+  StreamSubscription<T> listen(
+    void Function(T event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _events.stream.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+    return _LeakySubscription<T>(this);
+  }
+}
+
+final class _LeakySubscription<T> implements StreamSubscription<T> {
+  _LeakySubscription(this._stream);
+
+  final _LeakyStream<T> _stream;
+
+  @override
+  Future<void> cancel() {
+    _stream.cancelCount++;
+    return Future<void>.value();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

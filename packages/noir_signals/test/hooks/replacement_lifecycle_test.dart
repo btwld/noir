@@ -29,6 +29,9 @@ void main() {
     host.update(buildRoot());
 
     expect(notifier, isNot(same(firstNotifier)));
+    expect(firstNotifier!.disposed, isFalse, reason: 'released after the pass');
+
+    host.pumpBuild();
     expect(firstNotifier!.disposed, isTrue);
   });
 
@@ -66,6 +69,8 @@ void main() {
     host.update(buildRoot());
     expect(notifier, isNot(same(firstNotifier)));
     expect(notifier.value, 7);
+
+    host.pumpBuild();
     expect(() => firstNotifier!.addListener(() {}), throwsA(isA<StateError>()));
   });
 
@@ -108,6 +113,38 @@ void main() {
       expect(listenable.removeCount, 1);
     },
   );
+
+  test('useListenable moves its listener once and removes it once', () {
+    final host = TestElementHost();
+    final first = _CountingListenable();
+    final second = _CountingListenable();
+    addTearDown(() {
+      host.dispose();
+      first.dispose();
+      second.dispose();
+    });
+    var current = first;
+
+    Widget buildRoot() => SignalBuilder(
+      builder: (context) {
+        useListenable<_CountingListenable>(current);
+        return const Container();
+      },
+    );
+
+    host.mount(buildRoot());
+    host.update(buildRoot());
+    expect(<int>[first.addCount, first.removeCount], <int>[1, 0]);
+
+    current = second;
+    host.update(buildRoot());
+    expect(<int>[first.addCount, first.removeCount], <int>[1, 1]);
+    expect(<int>[second.addCount, second.removeCount], <int>[1, 0]);
+
+    host.dispose();
+    expect(<int>[first.addCount, first.removeCount], <int>[1, 1]);
+    expect(<int>[second.addCount, second.removeCount], <int>[1, 1]);
+  });
 
   test('useTickerProvider is stable and does not consume a hook slot', () {
     final host = TestElementHost();
@@ -235,6 +272,90 @@ void main() {
     expect(log, <String>['read:solo', 'release:solo']);
   });
 
+  test('a failed replacement build keeps the retired disposable alive', () {
+    final host = TestElementHost();
+    addTearDown(host.dispose);
+    final log = <String>[];
+    var key = 0;
+    var failBuild = false;
+
+    Widget buildRoot() => SignalBuilder(
+      builder: (context) {
+        final resource = useDisposable<_TrackedResource>(
+          () => _TrackedResource('resource-$key', log),
+          <Object?>[key],
+        );
+        if (failBuild) {
+          throw const _BuildFailure();
+        }
+        return _ResourceReader(resource: resource, log: log);
+      },
+    );
+
+    host.mount(buildRoot());
+
+    key = 1;
+    failBuild = true;
+    expect(() => host.update(buildRoot()), throwsA(isA<_BuildFailure>()));
+    host.pumpBuild();
+    expect(log, <String>['read:resource-0'], reason: 'the old child holds it');
+
+    // Recovering releases both retired resources once the children move.
+    failBuild = false;
+    key = 2;
+    host.update(buildRoot());
+    expect(log, <String>['read:resource-0', 'read:resource-2']);
+
+    host.pumpBuild();
+    expect(log, <String>[
+      'read:resource-0',
+      'read:resource-2',
+      'release:resource-0',
+      'release:resource-1',
+    ]);
+  });
+
+  test('retired disposables all release and rethrow the first failure', () {
+    final host = TestElementHost();
+    addTearDown(host.dispose);
+    final log = <String>[];
+    var key = 0;
+
+    Widget buildRoot() => SignalBuilder(
+      builder: (context) {
+        final failing = key == 0;
+        useDisposable<_FailingResource>(
+          () => _FailingResource('first-$key', log, fails: failing),
+          <Object?>[key],
+        );
+        useDisposable<_FailingResource>(
+          () => _FailingResource('second-$key', log, fails: failing),
+          <Object?>[key],
+        );
+        return const Container();
+      },
+    );
+
+    host.mount(buildRoot());
+    key = 1;
+    expect(() => host.update(buildRoot()), returnsNormally);
+    expect(log, isEmpty, reason: 'nothing is released during the build');
+
+    // Released in reverse call order; the second failure does not stop the
+    // first release, and the first failure is the one reported.
+    expect(
+      host.pumpBuild,
+      throwsA(
+        isA<_ReleaseFailure>().having(
+          (error) => error.name,
+          'name',
+          'second-0',
+        ),
+      ),
+    );
+    expect(log, <String>['release:second-0', 'release:first-0']);
+  });
+
   test('keyed effects detach later listeners before old cleanup', () {
     final host = TestElementHost();
     addTearDown(host.dispose);
@@ -346,7 +467,7 @@ class _ResourceReader extends StatelessWidget {
   }
 }
 
-class _TrackedResource {
+class _TrackedResource implements Disposable {
   _TrackedResource(this.name, this._log);
 
   final String name;
@@ -367,4 +488,34 @@ class _TrackedResource {
     _released = true;
     _log.add('release:$name');
   }
+
+  @override
+  void dispose() => release();
+}
+
+class _BuildFailure implements Exception {
+  const _BuildFailure();
+}
+
+/// Logs its release and, when [fails] is set, throws after logging.
+class _FailingResource implements Disposable {
+  _FailingResource(this.name, this._log, {required this.fails});
+
+  final String name;
+  final List<String> _log;
+  final bool fails;
+
+  @override
+  void dispose() {
+    _log.add('release:$name');
+    if (fails) {
+      throw _ReleaseFailure(name);
+    }
+  }
+}
+
+class _ReleaseFailure implements Exception {
+  const _ReleaseFailure(this.name);
+
+  final String name;
 }

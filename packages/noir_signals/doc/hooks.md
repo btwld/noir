@@ -71,7 +71,12 @@ Stateful hooks use call order as identity. `useContext` and
 
 Key lists are snapshotted. Later mutation of a caller-owned list cannot change
 stored hook identity. During keyed replacement, later slots update before the
-old state is disposed so listeners can detach safely.
+old state is disposed so listeners can detach safely. A controller or other
+`Disposable` that a key change retires, from `useDisposable`, a controller
+hook, or `useAnimationController`, is released through
+`HookState.deferDispose`: after the host successfully updates its descendants,
+so a child built from the previous configuration never reads a released
+controller.
 
 ## Included hooks
 

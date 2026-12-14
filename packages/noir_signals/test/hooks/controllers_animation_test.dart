@@ -76,6 +76,8 @@ void main() {
 
     expect(node, isNot(same(firstNode)));
     expect(node.debugLabel, 'second');
+
+    host.pumpBuild();
     expect(() => firstNode.addListener(() {}), throwsA(isA<StateError>()));
 
     host.dispose();
@@ -197,6 +199,8 @@ void main() {
       expect(controller.lowerBound, -1.0);
       expect(controller.debugLabel, 'second');
       expect(controller.value, -0.5);
+
+      host.pumpBuild();
       expect(
         () => firstController.addListener(() {}),
         throwsA(isA<StateError>()),
@@ -247,4 +251,101 @@ void main() {
 
     expect(provider, same(firstProvider));
   });
+
+  group('a keyed replacement keeps the retired controller alive', () {
+    // Every owned controller hook must hand a retired controller to deferred
+    // disposal: a child built from the previous configuration still holds it
+    // until that child reconciles, and its cleanup may still use it.
+    final cases = <String, Listenable Function(int key)>{
+      'useTextEditingController': (key) =>
+          useTextEditingController(keys: <Object?>[key]),
+      'useFocusNode': (key) => useFocusNode(keys: <Object?>[key]),
+      'useScrollController': (key) => useScrollController(keys: <Object?>[key]),
+      'useViewportController': (key) =>
+          useViewportController(keys: <Object?>[key]),
+      'useValueNotifier': (key) => useValueNotifier<int>(key, <Object?>[key]),
+      'useChangeNotifier': (key) =>
+          useChangeNotifier<ChangeNotifier>(ChangeNotifier.new, <Object?>[key]),
+      'useAnimationController': (key) =>
+          useAnimationController(keys: <Object?>[key]),
+    };
+
+    for (final MapEntry(key: name, value: useController) in cases.entries) {
+      test('$name until its children reconcile', () {
+        final host = TestElementHost();
+        addTearDown(host.dispose);
+        var key = 0;
+        final log = <String>[];
+        Listenable? first;
+
+        Widget buildRoot() => SignalBuilder(
+          builder: (context) {
+            final controller = useController(key);
+            first ??= controller;
+            return _CleanupProbe(
+              listenable: controller,
+              label: '$key',
+              log: log,
+            );
+          },
+        );
+
+        host.mount(buildRoot());
+        host.update(buildRoot());
+        expect(log, <String>['attach:0'], reason: 'an equal key retains it');
+
+        key = 1;
+        host.update(buildRoot());
+        expect(log, <String>['attach:0', 'attach:1', 'detach:0 live']);
+        expect(_isLive(first!), isTrue, reason: 'the pass has not finalized');
+
+        host.pumpBuild();
+        expect(_isLive(first!), isFalse);
+      });
+    }
+  });
 }
+
+/// Records whether the listenable it was built with is still usable when the
+/// keyed effect that observed it cleans up.
+class _CleanupProbe extends SignalWidget {
+  const _CleanupProbe({
+    required this.listenable,
+    required this.label,
+    required this.log,
+  });
+
+  final Listenable listenable;
+  final String label;
+  final List<String> log;
+
+  @override
+  Widget build(BuildContext context) {
+    final observed = listenable;
+    final observedLabel = label;
+    useEffect(() {
+      log.add('attach:$observedLabel');
+      return () => log.add(
+        'detach:$observedLabel ${_isLive(observed) ? 'live' : 'disposed'}',
+      );
+    }, <Object?>[observed]);
+    return const Container();
+  }
+}
+
+/// Whether [listenable] still accepts listeners, which a disposed one rejects.
+bool _isLive(Listenable listenable) {
+  try {
+    listenable
+      ..addListener(_noop)
+      ..removeListener(_noop);
+    return true;
+  } on Object catch (error) {
+    if (error is StateError) {
+      return false;
+    }
+    rethrow;
+  }
+}
+
+void _noop() {}
