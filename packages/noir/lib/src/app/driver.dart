@@ -87,7 +87,7 @@ DriverHost? createDriveModeHost(
     width: size.width,
     height: size.height,
     parentLink: environment[_driveParentKey] == _driveParentStdin
-        ? stdin ?? io.stdin
+        ? _sharedParentLink(stdin ?? io.stdin)
         : null,
     exitProcess: exitProcess,
   );
@@ -184,6 +184,7 @@ final class DriverHost {
   Renderer? _imageFrame;
   bool _disposed = false;
   bool _exiting = false;
+  bool _shutDown = false;
   int _exitStatus = 0;
 
   /// The binding this host drives.
@@ -437,9 +438,16 @@ final class DriverHost {
       );
     }
     _binding.handleResize(width, height);
-    // A presented image frame keeps the old size until the repaint replaces
-    // it; report the resized frame, as a frame without an image does.
-    _releaseImageFrame();
+    final applied = _renderer.nextBuffer;
+    final shown = _imageFrame?.debugCurrentBuffer;
+    if (shown != null &&
+        (shown.width != applied.width || shown.height != applied.height)) {
+      // A presented image frame keeps the old size until the repaint
+      // replaces it; report the resized frame, as a frame without an image
+      // does. A resize to the size already shown repaints nothing, so the
+      // image frame then stays.
+      _releaseImageFrame();
+    }
     final buffer = _presentedFrame;
     return <String, Object?>{
       'type': 'Success',
@@ -599,7 +607,11 @@ final class DriverHost {
     _shutdown();
   }
 
+  /// Disposes the host and exits the process, once, whichever of [quit], an
+  /// in-app exit, or a lost parent asked first.
   void _shutdown() {
+    if (_shutDown) return;
+    _shutDown = true;
     try {
       dispose();
     } finally {
@@ -679,6 +691,21 @@ bool _isRenderAncestor(RenderObject ancestor, RenderObject node) {
 
 /// The host the registered handlers target. Last started host wins.
 DriverHost? _activeHost;
+
+/// Each parent-loss channel shared by every host of this isolate that
+/// watches it.
+final Expando<Stream<List<int>>> _sharedParentLinks =
+    Expando<Stream<List<int>>>('drive-mode parent link');
+
+/// [source] as every drive-mode host of this isolate watches it.
+///
+/// The process stdin accepts one listener for its whole life, even after that
+/// listener cancels, so a host started after an earlier one, or a start
+/// retried after a failure, could not watch it again. The one subscription
+/// stays with the shared stream; once [source] has ended, a later watcher
+/// sees the end at once.
+Stream<List<int>> _sharedParentLink(Stream<List<int>> source) =>
+    _sharedParentLinks[source] ??= source.asBroadcastStream();
 
 /// The `ext.noir.driver.*` method names this isolate already owns.
 final Set<String> _registeredExtensions = <String>{};

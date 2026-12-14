@@ -692,6 +692,54 @@ void main() {
       expect(parent.hasListener, isFalse);
     });
 
+    test('every host of a process can watch the one stdin', () async {
+      // The process stdin is single-subscription: a host started after an
+      // earlier one, or a start retried after a failure, must still watch it.
+      const environment = <String, String>{
+        'NOIR_DRIVE': '1',
+        'NOIR_DRIVE_PARENT': 'stdin',
+      };
+      final stdin = StreamController<List<int>>();
+      // One stream object, as the process stdin is.
+      final source = stdin.stream;
+      final exits = <int>[];
+      for (var run = 0; run < 2; run++) {
+        final host = createDriveModeHost(
+          environment,
+          stdin: source,
+          exitProcess: exits.add,
+        )!;
+        addTearDown(host.dispose);
+        host
+          ..start(
+            mountTuiAppForTesting(
+              host.binding,
+              const _Counter(),
+              exitCodeSink: host.handleAppExit,
+            ),
+          )
+          ..dispose();
+      }
+
+      final last = createDriveModeHost(
+        environment,
+        stdin: source,
+        exitProcess: exits.add,
+      )!;
+      addTearDown(last.dispose);
+      last.start(
+        mountTuiAppForTesting(
+          last.binding,
+          const _Counter(),
+          exitCodeSink: last.handleAppExit,
+        ),
+      );
+      await stdin.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, [0], reason: 'only the live host shuts down');
+      expect(last.info, throwsStateError);
+    });
+
     test('a failed channel counts as a lost parent', () async {
       final parent = StreamController<List<int>>();
       addTearDown(parent.close);

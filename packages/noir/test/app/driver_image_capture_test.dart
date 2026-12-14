@@ -83,6 +83,12 @@ void main() {
     expect(host.info()['frames'], 2);
     expect(host.capture()['lines'], ['████', '████']);
 
+    // A resize to the size already shown repaints nothing, so the image
+    // frame must stay presented.
+    host.resize(4, 2);
+    expect(host.debugImageFrame, same(second));
+    expect(host.capture()['lines'], ['████', '████']);
+
     final resized = host.resize(6, 2);
     expect(host.debugImageFrame, isNull);
     expect(resized['width'], 6);
