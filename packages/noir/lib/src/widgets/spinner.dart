@@ -1,7 +1,10 @@
+import 'package:characters/characters.dart';
+
 import '../animation/animation.dart';
 import '../animation/animation_controller.dart';
 import '../animation/ticker.dart';
 import '../core/color.dart';
+import '../core/grapheme_metrics.dart';
 import '../framework/build_context.dart';
 import '../framework/widget.dart';
 import '../painting/text_style.dart';
@@ -41,8 +44,9 @@ class SpinnerFrames {
 /// A spinner animates for as long as it is mounted. Remove it from the tree
 /// when the work finishes rather than trying to stop it in place.
 ///
-/// An empty frame list or a non-positive [interval] throws an
-/// [ArgumentError] when the spinner mounts
+/// Every frame must be exactly one terminal cell: a single grapheme cluster
+/// one cell wide. An empty frame list, a frame of any other width, or a
+/// non-positive [interval] throws an [ArgumentError] when the spinner mounts
 /// or updates, in every build mode. A rejected update leaves the running
 /// spinner on its last valid configuration.
 ///
@@ -63,7 +67,8 @@ class Spinner extends StatefulWidget {
 
   /// Glyphs cycled in order, each rendered for [interval].
   ///
-  /// The spinner copies the list when it mounts or updates, so changing it
+  /// Each glyph is one grapheme cluster exactly one terminal cell wide. The
+  /// spinner copies the list when it mounts or updates, so changing the list
   /// afterwards has no effect until a new widget is supplied.
   final List<String> frames;
 
@@ -171,7 +176,17 @@ List<String> _validatedFrames(List<String> frames) {
       'must contain at least one glyph',
     );
   }
-  return List<String>.unmodifiable(frames);
+  final snapshot = List<String>.unmodifiable(frames);
+  for (final frame in snapshot) {
+    if (frame.characters.length != 1 || terminalCellWidth(frame) != 1) {
+      throw ArgumentError.value(
+        frame,
+        'frames',
+        'each frame must be one grapheme exactly one terminal cell wide',
+      );
+    }
+  }
+  return snapshot;
 }
 
 Duration _validatedInterval(Duration interval) {

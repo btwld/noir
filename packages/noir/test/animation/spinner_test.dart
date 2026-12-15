@@ -3,6 +3,7 @@ import 'package:noir/noir_low_level.dart';
 import 'package:test/test.dart';
 
 import '../helpers/buffer_capture.dart';
+import '../helpers/test_element_host.dart';
 
 void main() {
   group('Spinner', () {
@@ -143,6 +144,35 @@ void main() {
       );
     });
 
+    test('frames that are not exactly one cell are rejected', () {
+      for (final frames in <List<String>>[
+        [''],
+        ['ab'],
+        ['|', '中'],
+        ['😀'],
+        ['\n'],
+        ['\t'],
+        ['é', '́'],
+      ]) {
+        final owner = BuildOwner()..setFrameCallback(() {});
+        addTearDown(owner.dispose);
+        expect(
+          () => Spinner(frames: frames).createElement().mount(null, owner),
+          throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'frames')),
+          reason: 'frames: $frames',
+        );
+      }
+    });
+
+    test('one-cell graphemes, including combined ones, are accepted', () {
+      final owner = BuildOwner()..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final element = Spinner(frames: ['é', '⠋', 'x']).createElement()
+        ..mount(null, owner);
+      addTearDown(element.unmount);
+      expect((element.children.single.widget as Text).data, 'é');
+    });
+
     test('a rejected mount surfaces its ArgumentError through cleanup', () {
       // A caller that unmounts in `finally` must still see the primary
       // failure, not a secondary error from disposing a controller that the
@@ -157,6 +187,19 @@ void main() {
           element.unmount();
         }
       }, throwsArgumentError);
+    });
+
+    test('a multi-cell frame is rejected through a parent mount', () {
+      final host = TestElementHost();
+      expect(
+        () => host.mount(
+          const Padding(
+            padding: EdgeInsets.zero,
+            child: Spinner(frames: ['ab']),
+          ),
+        ),
+        throwsArgumentError,
+      );
     });
 
     test('a caller mutating its frame list cannot change the spinner', () {
@@ -197,6 +240,7 @@ void main() {
 
       for (final invalid in <Spinner>[
         const Spinner(frames: [], interval: Duration(milliseconds: 100)),
+        const Spinner(frames: ['ab'], interval: Duration(milliseconds: 100)),
         const Spinner(frames: ['|'], interval: Duration.zero),
       ]) {
         expect(() => element.update(invalid), throwsArgumentError);
