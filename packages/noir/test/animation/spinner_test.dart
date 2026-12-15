@@ -3,9 +3,26 @@ import 'package:noir/noir_low_level.dart';
 import 'package:test/test.dart';
 
 import '../helpers/buffer_capture.dart';
+import '../helpers/test_element_host.dart';
 
 void main() {
   group('Spinner', () {
+    test('renders a two-cell custom frame with autoFlush accepted', () {
+      final renderer = Renderer.create(2, 1, testing: true);
+      addTearDown(renderer.dispose);
+      final host = TestElementHost(renderer: renderer);
+      addTearDown(host.dispose);
+
+      host.mount(const Spinner(frames: ['..']));
+      host.pumpFrame(buffer: renderer.nextBuffer);
+      renderer.render(autoFlush: true);
+
+      expect(
+        CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer),
+        BufferMatchers.containsText('..'),
+      );
+    });
+
     test(
       'nonpositive intervals are rejected before a repeating run starts',
       () {

@@ -32,7 +32,7 @@ class SpinnerFrames {
   static const List<String> line = ['|', '/', '-', r'\'];
 }
 
-/// A one-cell animated glyph that reports ongoing work.
+/// An animation that cycles through frames to report ongoing work.
 ///
 /// The spinner drives an [AnimationController] over the frame index range and
 /// restarts it from the beginning on completion, because the controller has no
