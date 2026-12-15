@@ -286,7 +286,7 @@ directory. Publication does not go through Melos — see *Why publication is not
 thin callers and every rule is covered by `test/tools/release_cli_test.dart`
 on ordinary CI rather than first running against a real tag.
 
-### Coordinated versioning, while Noir is 0.0.x
+### Coordinated versioning
 
 All three packages move together today. That follows from the contracts, not
 from taste: `noir_driver` and `noir_signals` each depend on `noir`, and both
@@ -299,7 +299,14 @@ npm's: `pub_semver` raises the *minor* for a `0.y.z` version, so `^0.0.2`
 means `>=0.0.2 <0.1.0` and already admits `0.0.3`. A companion is therefore
 never *stranded* by a Noir patch. Once Noir reaches `0.1.0`, `^0.1.0` spans
 every `0.1.x`, a companion can sit out a Noir patch release, and versioning
-becomes independent. Revisit this section at that bump.
+can become independent. The 0.1.0 candidate still moves all three together,
+since both companions must state the new minor; revisit this section once
+0.1.0 is published. The hosted install snippets in the companion's README,
+its guides, and the website's installation page name published versions
+with a `0.0.x` caret, which does not admit `0.1.0`. Once `record` writes
+0.1.0 to `publication.json`, the companion boundary test fails until those
+snippets move to `^0.1.0`, so move them in the pull request that records
+the publication.
 
 ### Prepare the release
 
@@ -323,14 +330,13 @@ Each flag is load-bearing:
 - `--no-dependent-versions` keeps the cascade to constraints. A dependent's
   own `version:` is a release decision, never a side effect.
 - `--no-changelog`, because each `CHANGELOG.md` is a hand-written release
-  contract that tests assert by content.
+  contract.
 - `--no-git-commit-version`, which also implies `--no-git-tag-version`. A
   release tag publishes to pub.dev for real.
 
-Then do the deliberate half by hand: author each changelog section, move the
-version the architecture test pins, and update the version the dialog example
-shows. `publication.json` does not move here — it records pub.dev, and
-nothing is published yet.
+Then do the deliberate half by hand: author each changelog section, and
+update the release the dialog example offers to deploy. `publication.json`
+does not move here — it records pub.dev, and nothing is published yet.
 
 Before opening the pull request:
 
@@ -348,9 +354,9 @@ runs it on the release pull request.
 
 Every release tag is `<package>-v<version>`:
 
-    noir-v0.0.9
-    noir_driver-v0.0.5
-    noir_signals-v0.0.5
+    noir-v0.1.0
+    noir_driver-v0.1.0
+    noir_signals-v0.1.0
 
 One convention serves three consumers. It is pub.dev's documented
 recommendation for a repository that publishes more than one package, it is
@@ -363,10 +369,10 @@ anything.
 
 Push the tags **one at a time, Noir first**, and wait for each run to finish:
 
-    git tag noir-v0.0.9 && git push origin noir-v0.0.9
+    git tag noir-v0.1.0 && git push origin noir-v0.1.0
     # wait for the run to publish, then:
-    git tag noir_driver-v0.0.5 && git push origin noir_driver-v0.0.5
-    git tag noir_signals-v0.0.5 && git push origin noir_signals-v0.0.5
+    git tag noir_driver-v0.1.0 && git push origin noir_driver-v0.1.0
+    git tag noir_signals-v0.1.0 && git push origin noir_signals-v0.1.0
 
 One at a time for three reasons. GitHub creates no tag events at all when more
 than three tags arrive in one push. `dart pub publish` resolves dependencies

@@ -10,7 +10,7 @@ import 'src/shared/demo_scaffold.dart';
 void main() => runTuiApp(const DialogDemoApp(), enableMouse: true);
 
 /// The release the demo offers to deploy. It follows the package version.
-const deployRelease = 'noir 0.0.9';
+const deployRelease = 'noir 0.1.0';
 
 /// A confirmation dialog composed from Noir's public overlay and focus APIs.
 class DialogDemoApp extends StatefulWidget {

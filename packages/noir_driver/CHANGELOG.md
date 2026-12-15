@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.1.0
+
+Pairs this client with Noir 0.1.0 and makes shutdown and response handling
+dependable.
+
+### Added
+
+- A launched app shuts itself down when its driver goes away without
+  quitting it. The driver holds the app's standard input open as the
+  channel that tells it so, and an app started with `NOIR_DRIVE=1` any
+  other way never reads its standard input.
+
+### Changed
+
+- Requires `noir: ^0.1.0`.
+- A response without the shape its method promises throws a
+  `FormatException` naming the method and the field. `DriverFrame`,
+  `DriverCursor`, `DriverTree`, and `DriverPoint` `fromJson` do the same
+  for malformed input.
+
+### Fixed
+
+- `waitForExit`, `quit`, `kill`, and a failed launch share one shutdown,
+  which releases the service connection and temporary workspace once after
+  the process exits. Concurrent `quit` and `kill` calls join it instead of
+  repeating it.
+- A process whose start lands after the launch deadline is ended.
+- App output that is not valid UTF-8 arrives at `onAppOutput` with U+FFFD
+  in place of the bad bytes, instead of raising an uncaught
+  `FormatException`. An `onAppOutput` that throws is reported once, to the
+  zone that called `launch`, and is not called again, and both output
+  streams keep draining so the app never blocks writing to them.
+
+### Documentation
+
+- The README names the budget that bounds launch, each request, and
+  shutdown.
+
 ## 0.0.5
 
 ### Added
