@@ -268,7 +268,7 @@ void main() {
     late Renderer renderer;
 
     setUp(() {
-      renderer = Renderer.create(8, 2, testing: true)..setAutoFlush(false);
+      renderer = Renderer.create(8, 2, testing: true);
     });
 
     tearDown(() => renderer.dispose());

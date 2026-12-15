@@ -905,8 +905,7 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
     _readWidth();
     question.measure();
     _rows = question.rows;
-    final renderer = Renderer.create(_width, _rows, testing: true)
-      ..setAutoFlush(false);
+    final renderer = Renderer.create(_width, _rows, testing: true);
     _renderer = renderer;
     final binding = createInlineTuiBinding(
       width: _width,

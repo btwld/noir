@@ -94,7 +94,7 @@ void main() {
           clipWidth: 3,
           clipHeight: 1,
         );
-    renderer.render(force: true, autoFlush: false);
+    renderer.render(force: true);
 
     final result = CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer);
     expect(result, BufferMatchers.hasBackgroundAt(0, 0, Color.black));

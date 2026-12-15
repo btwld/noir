@@ -28,7 +28,7 @@ void main() {
     'resize': (renderer) => renderer.resize(2, 1),
     'nextBuffer': (renderer) => renderer.nextBuffer,
     'debugCurrentBuffer': (renderer) => renderer.debugCurrentBuffer,
-    'render': (renderer) => renderer.render(autoFlush: false),
+    'render': (renderer) => renderer.render(),
     'setBackgroundColor': (renderer) =>
         renderer.setBackgroundColor(Color.black),
     'clearTerminal': (renderer) => renderer.clearTerminal(),
@@ -64,18 +64,6 @@ void main() {
 
     expect(renderer.dispose, returnsNormally);
   });
-
-  test(
-    'Dart-owned auto-flush configuration remains available after dispose',
-    () {
-      final renderer = Renderer.create(2, 1, testing: true);
-      addTearDown(renderer.dispose);
-      renderer.dispose();
-
-      expect(() => renderer.setAutoFlush(false), returnsNormally);
-      expect(renderer.autoFlush, isFalse);
-    },
-  );
 }
 
 final Matcher _throwsRendererDisposed = throwsA(

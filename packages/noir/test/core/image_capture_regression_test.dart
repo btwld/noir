@@ -16,7 +16,7 @@ void main() {
       pixelHeight: 1,
       rowStride: 8,
     );
-    renderer = Renderer.create(2, 1, testing: true)..setAutoFlush(false);
+    renderer = Renderer.create(2, 1, testing: true);
   });
   tearDown(() {
     renderer.dispose();
@@ -26,7 +26,7 @@ void main() {
   test('testing renderer materializes the source pixels as colored cells', () {
     final buffer = renderer.nextBuffer..clear(Color.black);
     expect(buffer.drawImage(image, x: 0, y: 0, width: 2, height: 1), isTrue);
-    renderer.render(force: true, autoFlush: false);
+    renderer.render(force: true);
 
     final result = CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer);
     expect(result, BufferMatchers.hasCharAt(0, 0, '█'));
@@ -50,7 +50,7 @@ void main() {
       ),
       isTrue,
     );
-    renderer.render(force: true, autoFlush: false);
+    renderer.render(force: true);
 
     final result = CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer);
     for (var x = 0; x < 2; x++) {
@@ -75,7 +75,7 @@ void main() {
       ),
       isTrue,
     );
-    renderer.render(force: true, autoFlush: false);
+    renderer.render(force: true);
 
     final result = CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer);
     expect(result, BufferMatchers.hasCharAt(0, 0, ' '));
