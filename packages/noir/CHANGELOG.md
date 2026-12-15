@@ -9,6 +9,8 @@ one inert low-level API, so it moves to 0.1.0. The native ABI and bundled
 native artifacts are unchanged from 0.0.9. This remains an early release,
 not a 1.0 claim.
 
+For upgrade steps, see the [0.1.0 migration guide](MIGRATING_0.1.0.md).
+
 ### Added
 
 - `PromptSession` asks `confirm`, `select`, and `text` questions in a few

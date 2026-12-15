@@ -46,7 +46,8 @@ reject them with `ArgumentError` as well.
 
 - Give `ProgressBar` a non-negative width and `DiffView` a positive split
   column width.
-- Give `TextInput` and `TextArea` either a controller or a value.
+- Give `TextInput` and `TextArea` at most one of `controller` and `value`.
+  Both are optional.
 - Keep `ListView`'s item count and height non-negative and its item extent
   at least one.
 - Keep `DataTable`'s row count non-negative and leave room for a body row
