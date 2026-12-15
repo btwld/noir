@@ -24,7 +24,10 @@ class _Probe extends StatefulWidget {
 class _ProbeState extends State<_Probe> {
   @override
   void dispose() {
-    widget.marker.writeAsStringSync('disposed');
+    // Publish the marker only after its contents are ready to read.
+    final temporaryMarker = File('${widget.marker.path}.tmp');
+    temporaryMarker.writeAsStringSync('disposed');
+    temporaryMarker.renameSync(widget.marker.path);
     super.dispose();
   }
 
