@@ -47,6 +47,7 @@ void main() {
         'bin/high_level.dart',
         'bin/low_level_multi_child.dart',
         'bin/low_level_single_child.dart',
+        'bin/noir_0_1_0.dart',
         'bin/render.dart',
         'probes/internal_seams.dart',
       }),
@@ -72,6 +73,10 @@ void main() {
         'package:noir/noir_low_level.dart',
       },
       'ffi.dart': {'package:noir/noir_ffi.dart'},
+      'noir_0_1_0.dart': {
+        'package:noir/noir.dart',
+        'package:noir/noir_low_level.dart',
+      },
       'render.dart': {
         'package:noir/noir.dart',
         'package:noir/noir_low_level.dart',
@@ -109,7 +114,7 @@ void main() {
     final processCalls = RegExp(
       r'\bProcess\.(run|runSync|start|startSync)\s*\(',
     ).allMatches(source).toList();
-    expect(processCalls, hasLength(8));
+    expect(processCalls, hasLength(9));
     expect(processCalls.map((match) => match.group(1)), everyElement('run'));
     expect(
       source,

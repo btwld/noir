@@ -248,6 +248,54 @@ void main() {
     expect(_officialNativeHashes(sourceRoot), officialHashesBefore);
   });
 
+  test('the 0.1.0 migration works in a headless consumer', () async {
+    final render = await Process.run(Platform.resolvedExecutable, <String>[
+      'run',
+      'bin/noir_0_1_0.dart',
+    ], workingDirectory: sandbox.path);
+    expect(
+      render.exitCode,
+      0,
+      reason: 'stdout:\n${render.stdout}\nstderr:\n${render.stderr}',
+    );
+  });
+
+  test(
+    'legacy renderer flush controls report the expected diagnostics',
+    () async {
+      const relativeProbe = 'probes/legacy_renderer.dart';
+      final probe = File(path.join(sandbox.path, relativeProbe));
+      probe.writeAsStringSync('''
+import 'package:noir/noir_low_level.dart';
+
+void legacy(Renderer renderer) {
+  renderer.setAutoFlush(false);
+  final autoFlush = renderer.autoFlush;
+  renderer.render(force: true, autoFlush: autoFlush);
+}
+''');
+
+      final analysis = await _analyze(sandbox, relativeProbe);
+      expect(analysis.exitCode, isNonZero);
+      final output = analysis.stdout as String;
+      final errors = output
+          .split('\n')
+          .where((line) => line.startsWith('ERROR|'));
+      expect(
+        errors.map((line) {
+          final fields = line.split('|');
+          return (fields[2], fields[4]);
+        }),
+        unorderedEquals([
+          ('UNDEFINED_METHOD', '4'),
+          ('UNDEFINED_GETTER', '5'),
+          ('UNDEFINED_NAMED_PARAMETER', '6'),
+        ]),
+        reason: output,
+      );
+    },
+  );
+
   test('removed names are unreachable one identifier per probe', () async {
     final negativeDirectory = Directory(
       path.join(sandbox.path, 'generated_negative_probes'),
@@ -374,6 +422,7 @@ const Set<String> _retainedFixtureFiles = <String>{
   'bin/high_level.dart',
   'bin/low_level_multi_child.dart',
   'bin/low_level_single_child.dart',
+  'bin/noir_0_1_0.dart',
   'bin/render.dart',
   'probes/internal_seams.dart',
   'pubspec.yaml',
