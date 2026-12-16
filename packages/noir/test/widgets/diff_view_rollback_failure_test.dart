@@ -123,6 +123,192 @@ void main() {
     });
   });
 
+  group('a highlight error handler that throws rejects the update', () {
+    test('and the view keeps the previous document and highlights', () async {
+      final failure = StateError('highlight error handler failed');
+      final failureTrace = StackTrace.current;
+      final recording = _Recording(failsOn: 'bravo');
+      Widget view(String word, {HighlightErrorCallback? onHighlightError}) =>
+          DiffView(
+            document: _diff(word),
+            autofocus: true,
+            highlighter: recording,
+            onHighlightError: onHighlightError,
+          );
+      await mount(view('alpha'));
+
+      key.currentState!.show(
+        view(
+          'bravo',
+          onHighlightError: (error, stackTrace) =>
+              Error.throwWithStackTrace(failure, failureTrace),
+        ),
+      );
+      Object? reported;
+      StackTrace? reportedTrace;
+      try {
+        host.binding.debugFlushFrame();
+      } on Object catch (error, stackTrace) {
+        reported = error;
+        reportedTrace = stackTrace;
+      }
+      expect(reported, same(failure));
+      expect(reportedTrace.toString(), failureTrace.toString());
+
+      _key(host, 'a', modifiers: KeyModifiers.ctrl);
+      expect(screen(), contains('alpha'));
+      expect(screen(), isNot(contains('bravo')));
+      expect(recording.requests.last, contains('alpha'));
+      expect(recording.requests, hasLength(3));
+
+      key.currentState!.show(view('alpha'));
+      host.binding.debugFlushFrame();
+      expect(screen(), contains('alpha'));
+      expect(screen(), isNot(contains('bravo')));
+
+      final errors = <Object>[];
+      key.currentState!.show(
+        view(
+          'bravo',
+          onHighlightError: (error, stackTrace) => errors.add(error),
+        ),
+      );
+      host.binding.debugFlushFrame();
+      expect(screen(), contains('bravo'));
+      expect(errors, hasLength(1));
+    });
+
+    for (final (previousOwner, rejectedOwner) in [
+      ('caller', 'caller'),
+      ('owned', 'caller'),
+      ('caller', 'owned'),
+    ]) {
+      test('and the view keeps scrolling with the previous controller '
+          '($previousOwner → $rejectedOwner)', () async {
+        final failure = StateError('highlight error handler failed');
+        final hunks = DiffViewController();
+        final previous = previousOwner == 'caller' ? ScrollController() : null;
+        final rejected = rejectedOwner == 'caller' ? ScrollController() : null;
+        final corrected = ScrollController();
+        if (previous != null) addTearDown(previous.dispose);
+        if (rejected != null) addTearDown(rejected.dispose);
+        addTearDown(corrected.dispose);
+        Widget view(
+          String word,
+          ScrollController? controller, {
+          HighlightErrorCallback? onHighlightError,
+        }) => DiffView(
+          document: _twoHunks(word),
+          controller: hunks,
+          scrollController: controller,
+          highlighter: const _FailsOn('bravo'),
+          onHighlightError: onHighlightError,
+        );
+        await mount(view('alpha', previous), select: false);
+
+        key.currentState!.show(
+          view(
+            'bravo',
+            rejected,
+            onHighlightError: (error, stackTrace) => throw failure,
+          ),
+        );
+        expect(host.binding.debugFlushFrame, throwsA(same(failure)));
+        if (rejected != null) {
+          expect(rejected.hasListeners, isFalse);
+          void listen() {}
+          rejected
+            ..addListener(listen)
+            ..removeListener(listen);
+        }
+
+        hunks.jumpToHunk(1);
+        host.binding.debugFlushFrame();
+        expect(screen(), contains('alpha second'));
+        expect(screen(), isNot(contains('alpha first')));
+
+        key.currentState!.show(view('alpha', corrected));
+        host.binding.debugFlushFrame();
+        expect(corrected.hasListeners, isTrue);
+        expect(corrected.viewportExtent, greaterThan(0));
+        if (previous != null) expect(previous.hasListeners, isFalse);
+      });
+    }
+
+    test('when only the highlighter changes', () async {
+      final failure = StateError('highlight error handler failed');
+      final previous = _Recording();
+      final rejected = _Recording(failsOn: 'alpha');
+      final previousErrors = <Object>[];
+      await mount(
+        DiffView(
+          document: _diff('alpha'),
+          highlighter: previous,
+          onHighlightError: (error, stackTrace) => previousErrors.add(error),
+        ),
+        select: false,
+      );
+      final source = previous.requests.single;
+
+      key.currentState!.show(
+        DiffView(
+          document: _diff('alpha'),
+          highlighter: rejected,
+          onHighlightError: (error, stackTrace) => throw failure,
+        ),
+      );
+      expect(host.binding.debugFlushFrame, throwsA(same(failure)));
+      expect(previous.requests, [source, source]);
+      expect(rejected.requests, hasLength(1));
+      expect(previousErrors, isEmpty);
+    });
+
+    test('when restoring the previous highlights fails too', () async {
+      final failure = StateError('replacement highlight handler failed');
+      final failureTrace = StackTrace.current;
+      final previous = _Recording();
+      final previousErrors = <Object>[];
+      await mount(
+        DiffView(
+          document: _diff('alpha'),
+          autofocus: true,
+          highlighter: previous,
+          onHighlightError: (error, stackTrace) {
+            previousErrors.add(error);
+            if (previous.failsOn != null) {
+              throw StateError('previous highlight handler failed');
+            }
+          },
+        ),
+      );
+      previous.failsOn = 'alpha';
+
+      key.currentState!.show(
+        DiffView(
+          document: _diff('bravo'),
+          autofocus: true,
+          highlighter: const _FailsOn('bravo'),
+          onHighlightError: (error, stackTrace) =>
+              Error.throwWithStackTrace(failure, failureTrace),
+        ),
+      );
+      Object? reported;
+      StackTrace? reportedTrace;
+      try {
+        host.binding.debugFlushFrame();
+      } on Object catch (error, stackTrace) {
+        reported = error;
+        reportedTrace = stackTrace;
+      }
+      expect(reported, same(failure));
+      expect(reportedTrace.toString(), failureTrace.toString());
+      expect(previousErrors, hasLength(1));
+      _key(host, 'a', modifiers: KeyModifiers.ctrl);
+      expect(screen(), contains('alpha'));
+      expect(screen(), isNot(contains('bravo')));
+    });
+  });
+
   group(
     'a disposed caller scroll controller is rejected before any change',
     () {
@@ -246,6 +432,23 @@ final class _FailsOn implements CodeHighlighter {
   @override
   List<StyledTextRange> highlight(String source, {String? language}) {
     if (source.contains(word)) throw StateError('cannot highlight $word');
+    return const [];
+  }
+}
+
+final class _Recording implements CodeHighlighter {
+  _Recording({this.failsOn});
+
+  final requests = <String>[];
+  String? failsOn;
+
+  @override
+  List<StyledTextRange> highlight(String source, {String? language}) {
+    requests.add(source);
+    final word = failsOn;
+    if (word != null) {
+      return _FailsOn(word).highlight(source, language: language);
+    }
     return const [];
   }
 }

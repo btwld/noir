@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:characters/characters.dart';
 import 'package:noir/noir.dart';
 import 'package:noir/src/app/prompt_session.dart'
     show createPromptSessionForTesting;
@@ -816,48 +817,6 @@ void main() {
       await session.close();
     });
 
-    for (final columns in const [1, 2, 3, 24, 40, 60, 80, 120]) {
-      test('every row fits a terminal $columns columns wide', () async {
-        final t = _Terminal(columns: columns);
-        final session = t.open();
-        var widest = 0;
-        // Receipts are ordinary output and may wrap; the rows that are
-        // redrawn in place must not.
-        Future<void> measure() async {
-          await t.settle();
-          if (t.screen.widestDrawnRow > widest) {
-            widest = t.screen.widestDrawnRow;
-          }
-        }
-
-        final select = session.select(
-          'Which of these long option labels do you prefer?',
-          options: const [
-            PromptOption(value: 1, label: 'a label that will not fit'),
-            PromptOption(value: 2, label: '日本語のラベル', hint: 'wide'),
-          ],
-        );
-        await measure();
-        t.type('j');
-        await measure();
-        t.type('\r');
-        expect(await select, const PromptAnswered(2));
-        t.screen.widestDrawnRow = 0;
-        final text = session.text('Name', initialValue: 'x' * 200);
-        await measure();
-        t.type('\x1b[H');
-        await measure();
-        t.type('\r');
-        expect(await text, PromptAnswered('x' * 200));
-        expect(
-          widest,
-          lessThan(columns < 2 ? 2 : columns),
-          reason: 'a row never reaches the last column, where it would wrap',
-        );
-        await session.close();
-      });
-    }
-
     test(
       "the terminal's own colors, so its theme keeps them readable",
       () async {
@@ -1008,6 +967,230 @@ void main() {
     });
   });
 
+  group('receipt', () {
+    String receiptText(String write) => write
+        .split('\n')
+        .first
+        .replaceAll(RegExp(r'\x1b\[[0-9;]*[AJm]'), '')
+        .replaceAll('\r', '');
+
+    test('a long answer is cut to the row the question took', () async {
+      final t = _Terminal(columns: 20);
+      final session = t.open();
+      final value = 'x' * 60;
+      final answer = session.text('Name', initialValue: value);
+      await t.settle();
+      t.screen.widestDrawnRow = 0;
+      t.type('\r');
+      expect(await answer, PromptAnswered(value));
+      expect(t.screen.lines, ['◇ Name xxxxxxxxx...', '']);
+      expect(t.screen.widestDrawnRow, lessThanOrEqualTo(19));
+      await session.close();
+    });
+
+    test('a long message is cut when cancelled', () async {
+      final t = _Terminal(columns: 24);
+      final session = t.open();
+      final answer = session.text('x' * 60);
+      await t.settle();
+      t.screen.widestDrawnRow = 0;
+      t.type('\x1b');
+      expect(
+        await answer,
+        const PromptCancelled<String>(PromptCancelReason.escape),
+      );
+      expect(t.screen.lines, [startsWith('■ '), '']);
+      final row = t.screen.lines.first;
+      expect(terminalStringWidth(row), lessThanOrEqualTo(23));
+      expect(row, endsWith('...'));
+      expect(row, isNot(contains('cancelled')));
+      await session.close();
+    });
+
+    test('the cut keeps whole graphemes', () async {
+      for (final value in ['日本語のラベル' * 4, 'e\u0301' * 20, '👩‍💻' * 10]) {
+        final t = _Terminal(columns: 18);
+        final session = t.open();
+        final answer = session.text('Name', initialValue: value);
+        await t.settle();
+        t.screen.widestDrawnRow = 0;
+        t.type('\r');
+        expect(await answer, PromptAnswered(value));
+        // Measure the written text directly because the fake draws by rune.
+        final row = receiptText(t.writes.last);
+        expect(terminalStringWidth(row), lessThanOrEqualTo(17));
+        expect(row, endsWith('...'));
+        final kept = row.substring(0, row.length - 3);
+        final full = '◇ Name $value'.characters;
+        expect(kept.characters, full.take(kept.characters.length));
+        expect(kept.characters, isNot(contains('\u0301')));
+        final next = full.elementAt(kept.characters.length);
+        expect(terminalStringWidth('$kept$next...'), greaterThan(17));
+        await session.close();
+      }
+    });
+
+    test('styles are applied after the cut', () async {
+      Future<String> writeReceipt({required bool colors}) async {
+        final t = _Terminal(columns: 20);
+        final session = t.open(colors: colors);
+        final value = 'x' * 60;
+        final answer = session.text('Name', initialValue: value);
+        await t.settle();
+        t.screen.widestDrawnRow = 0;
+        t.type('\r');
+        expect(await answer, PromptAnswered(value));
+        final write = t.writes.last;
+        await session.close();
+        return write;
+      }
+
+      final styled = await writeReceipt(colors: true);
+      final plain = await writeReceipt(colors: false);
+      expect(receiptText(styled), receiptText(plain));
+      expect(terminalStringWidth(receiptText(styled)), lessThanOrEqualTo(19));
+      expect(styled, contains('\x1b[0;32m◇\x1b[0m'));
+      expect(styled, contains('\x1b[0;2mxxxxxxxxx...\x1b[0m'));
+    });
+
+    test('a grapheme can span the message and answer', () async {
+      final t = _Terminal(columns: 10);
+      final session = t.open();
+      const value = '\uFE0Fxx';
+      final answer = session.text('Name', initialValue: value);
+      await t.settle();
+      t.screen.widestDrawnRow = 0;
+      t.type('\r');
+      expect(await answer, const PromptAnswered(value));
+      final row = receiptText(t.writes.last);
+      expect(terminalStringWidth(row), 9);
+      expect(row, '◇ Name...');
+      await session.close();
+    });
+
+    test('a sensitive answer stays hidden when cut', () async {
+      final t = _Terminal(columns: 12);
+      final session = t.open();
+      const secret = '0123456789abcdefghijklmnopqrstuvwxyzABCD';
+      final answer = session.text('API key', sensitive: true);
+      await t.settle();
+      t.type(secret);
+      await t.settle();
+      t.screen.widestDrawnRow = 0;
+      t.type('\r');
+      expect(await answer, const PromptAnswered(secret));
+      final row = t.screen.lines.first;
+      expect(terminalStringWidth(row), lessThanOrEqualTo(11));
+      expect(row, endsWith('...'));
+      expect(
+        '◇ API key (hidden)',
+        startsWith(row.substring(0, row.length - 3)),
+      );
+      final history = t.screen.history.join();
+      expect(history, isNot(contains(secret)));
+      for (var i = 0; i <= secret.length - 4; i++) {
+        expect(history, isNot(contains(secret.substring(i, i + 4))));
+      }
+      await session.close();
+    });
+
+    for (final columns in const [1, 2, 3, 4, 5, 24, 40, 60, 80, 120]) {
+      test('every receipt fits a terminal $columns columns wide', () async {
+        final t = _Terminal(columns: columns);
+        final session = t.open();
+        var widest = 0;
+        Future<void> measure() async {
+          await t.settle();
+          if (t.screen.widestDrawnRow > widest) {
+            widest = t.screen.widestDrawnRow;
+          }
+        }
+
+        final select = session.select(
+          'Which of these long option labels do you prefer?',
+          options: const [
+            PromptOption(value: 1, label: 'a label that will not fit'),
+            PromptOption(value: 2, label: '日本語のラベル', hint: 'wide'),
+          ],
+        );
+        await measure();
+        t.type('j');
+        await measure();
+        t.screen.widestDrawnRow = 0;
+        t.type('\r');
+        expect(await select, const PromptAnswered(2));
+        await measure();
+        t.screen.widestDrawnRow = 0;
+        final text = session.text('Name', initialValue: 'x' * 200);
+        await measure();
+        t.type('\x1b[H');
+        await measure();
+        t.screen.widestDrawnRow = 0;
+        t.type('\r');
+        expect(await text, PromptAnswered('x' * 200));
+        await measure();
+        expect(
+          widest,
+          lessThan(columns < 2 ? 2 : columns),
+          reason: 'a row never reaches the last column, where it would wrap',
+        );
+        if (columns <= 5) {
+          expect(
+            t.screen.lines.first,
+            ['', '.', '..', '...', '◇...'][columns - 1],
+          );
+          if (columns == 1) expect(widest, 0);
+        }
+        await session.close();
+      });
+    }
+
+    test('the receipt uses the width at the time of the answer', () async {
+      final t = _Terminal();
+      final session = t.open();
+      final value = 'x' * 60;
+      final answer = session.text('Name', initialValue: value);
+      await t.settle();
+      t.columns = 12;
+      t.screen.widestDrawnRow = 0;
+      t.type('\r');
+      expect(await answer, PromptAnswered(value));
+      expect(t.screen.lines, ['◇ Name x...', '']);
+      expect(t.screen.widestDrawnRow, lessThanOrEqualTo(11));
+      await session.close();
+    });
+
+    test(
+      'a failed size read keeps the width the rows were laid out at',
+      () async {
+        final t = _Terminal(columns: 20);
+        final session = t.open();
+        final value = 'x' * 60;
+        final answer = session.text('Name', initialValue: value);
+        await t.settle();
+        t.failColumns = StateError('the terminal reports no size');
+        t.type('\r');
+        expect(await answer, PromptAnswered(value));
+        expect(t.screen.lines, ['◇ Name xxxxxxxxx...', '']);
+        await session.close();
+      },
+    );
+
+    test('accessible mode writes the full answer', () async {
+      final t = _Terminal(columns: 12);
+      final session = t.open(accessible: true);
+      final value = 'x' * 60;
+      final answer = session.text('Name');
+      await t.settle();
+      t.screen.widestDrawnRow = 0;
+      t.type('$value\n');
+      expect(await answer, PromptAnswered(value));
+      expect(t.writes.last, 'Answer: $value\n');
+      expect(t.writes.join(), isNot(contains('\x1b')));
+      await session.close();
+    });
+  });
+
   group('accessible mode', () {
     test('asks in plain lines and reads a typed line', () async {
       final t = _Terminal();
@@ -1131,6 +1314,7 @@ final class _Terminal {
   int columns;
   int lines;
   StateError? failWrites;
+  StateError? failColumns;
   final _resizes = StreamController<void>.broadcast(sync: true);
   final _interrupts = StreamController<void>.broadcast(sync: true);
 
@@ -1147,7 +1331,11 @@ final class _Terminal {
   }) => createPromptSessionForTesting(
     output: _Sink(this),
     input: through ?? input,
-    columns: () => columns,
+    columns: () {
+      final failure = failColumns;
+      if (failure != null) throw failure;
+      return columns;
+    },
     lines: () => lines,
     resizes: () => _resizes.stream,
     resizesArePolls: resizesArePolls,

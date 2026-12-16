@@ -14,10 +14,10 @@ For upgrade steps, see the [0.1.0 migration guide](MIGRATING_0.1.0.md).
 ### Added
 
 - `PromptSession` asks `confirm`, `select`, and `text` questions in a few
-  rows below the cursor on stderr and leaves a one-line receipt in the
-  scrollback; a sensitive answer is masked. Each question completes with a
-  `PromptResult`: `PromptAnswered`, `PromptCancelled` with a
-  `PromptCancelReason` (Escape, Ctrl+C, or end of input), or
+  rows below the cursor on stderr and leaves a one-line receipt, cut to the
+  terminal's width, in the scrollback. A sensitive answer is masked. Each
+  question completes with a `PromptResult`: `PromptAnswered`, `PromptCancelled`
+  with a `PromptCancelReason` (Escape, Ctrl+C, or end of input), or
   `PromptUnavailable`. A question is unavailable, and nothing is read, when
   standard input or the output is not a terminal or cannot redraw in place,
   when standard input is already being read elsewhere or has ended, and
@@ -85,10 +85,12 @@ For upgrade steps, see the [0.1.0 migration guide](MIGRATING_0.1.0.md).
   selection listener throws while a replacement ends the selection keep
   showing, selecting, and copying the previous document, and `DiffView`
   keeps scrolling with the previous widget's scroll controller. `DiffView`
-  rejects an update naming an already disposed `scrollController` with a
-  `StateError`, in every build mode, before it changes anything. A focused
-  `TextInput` or `TextArea` whose replacement controller cannot keep a
-  repaired selection stays on its previous controller, and stops listening
+  also restores the previous document, highlights, and scroll controller
+  when `onHighlightError` throws during a synchronous highlight request.
+  `DiffView` rejects an update naming an already disposed `scrollController`
+  with a `StateError`, in every build mode, before it changes anything. A
+  focused `TextInput` or `TextArea` whose replacement controller cannot keep
+  a repaired selection stays on its previous controller, and stops listening
   to the replacement. When returning to the previous document, scroll
   controller, or text controller fails too, these widgets still report the
   failure that rejected the update, with its original stack trace.

@@ -4,7 +4,9 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:math' as math;
 
+import 'package:characters/characters.dart';
 import 'package:meta/meta.dart';
 
 import '../core/ansi_row.dart';
@@ -1098,17 +1100,85 @@ final class _InteractiveOpenQuestion<T> extends _OpenQuestion<T> {
           '$text${sgrSequence(attributes: 0)}';
     }
 
-    final message = _plainText(question.message);
-    return switch (outcome) {
-      PromptAnswered(:final value) =>
-        '${paint('◇', color: _green)} $message '
-            '${paint(_plainText(question.describe(value)), attributes: Attr.dim)}',
-      PromptCancelled(:final reason) =>
-        '${paint('■', color: _red)} $message '
-            '${paint(_cancelWord(reason), attributes: Attr.dim)}',
-      PromptUnavailable() => '',
+    final message = (
+      text: ' ${_plainText(question.message)} ',
+      color: null,
+      attributes: 0,
+    );
+    final parts = switch (outcome) {
+      PromptAnswered(:final value) => <_ReceiptPart>[
+        (text: '◇', color: _green, attributes: 0),
+        message,
+        (
+          text: _plainText(question.describe(value)),
+          color: null,
+          attributes: Attr.dim,
+        ),
+      ],
+      PromptCancelled(:final reason) => <_ReceiptPart>[
+        (text: '■', color: _red, attributes: 0),
+        message,
+        (text: _cancelWord(reason), color: null, attributes: Attr.dim),
+      ],
+      PromptUnavailable() => null,
     };
+    if (parts == null) return '';
+    try {
+      _readWidth();
+    } on Object {
+      // Keep the last layout width if the terminal no longer reports a size.
+    }
+    if (_blank) return '';
+    return _fitReceipt(parts, _width)
+        .map(
+          (part) =>
+              paint(part.text, color: part.color, attributes: part.attributes),
+        )
+        .join();
   }
+}
+
+typedef _ReceiptPart = ({String text, int? color, int attributes});
+
+/// Fits the plain text to one row before any styling is encoded.
+List<_ReceiptPart> _fitReceipt(List<_ReceiptPart> parts, int width) {
+  final plain = parts.map((part) => part.text).join();
+  if (terminalStringWidth(plain) <= width) return parts;
+
+  final dots = math.min(3, width);
+  var budget = width - dots;
+  final fitted = <_ReceiptPart>[];
+  final clusters = plain.characters.iterator;
+  var clusterStart = 0;
+  var partEnd = 0;
+  for (final (:text, :color, :attributes) in parts) {
+    partEnd += text.length;
+    final kept = StringBuffer();
+    // Like text layout, a cluster uses the style of the part where it starts.
+    while (clusterStart < partEnd) {
+      clusters.moveNext();
+      final cluster = clusters.current;
+      final cells = terminalCellWidth(cluster);
+      if (cells > budget) {
+        final tail = kept.isEmpty && fitted.isNotEmpty
+            ? fitted.removeLast()
+            : (text: kept.toString(), color: color, attributes: attributes);
+        fitted.add((
+          text: '${tail.text}${'.' * dots}',
+          color: tail.color,
+          attributes: tail.attributes,
+        ));
+        return fitted;
+      }
+      kept.write(cluster);
+      clusterStart += cluster.length;
+      budget -= cells;
+    }
+    if (kept.isNotEmpty) {
+      fitted.add((text: kept.toString(), color: color, attributes: attributes));
+    }
+  }
+  return fitted;
 }
 
 String _cancelWord(PromptCancelReason reason) => switch (reason) {

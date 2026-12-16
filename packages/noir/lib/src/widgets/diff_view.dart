@@ -644,55 +644,54 @@ final class _DiffViewState extends State<DiffView>
         widget.splitColumnWidth != oldWidget.splitColumnWidth;
     var survives = widget.selectable;
     var highlightsRefreshed = false;
-    if (presentationChanged) {
-      _presentation = _buildPresentation(widget);
-      survives &= selectionSurvivesReplacement(
-        previousPresentation.text,
-        _presentation.text,
-      );
-      _refreshHighlights(widget);
-      highlightsRefreshed = true;
-    } else if (!identical(widget.highlighter, oldWidget.highlighter) ||
-        widget.language != oldWidget.language) {
-      _refreshHighlights(widget);
-      highlightsRefreshed = true;
-    }
-    if (!survives) {
-      _dragging = false;
-      if (_selection != null) {
-        _selection = null;
-        try {
+    try {
+      if (presentationChanged) {
+        _presentation = _buildPresentation(widget);
+        survives &= selectionSurvivesReplacement(
+          previousPresentation.text,
+          _presentation.text,
+        );
+        // A request that fails has already replaced the previous highlights.
+        highlightsRefreshed = true;
+        _refreshHighlights(widget);
+      } else if (!identical(widget.highlighter, oldWidget.highlighter) ||
+          widget.language != oldWidget.language) {
+        highlightsRefreshed = true;
+        _refreshHighlights(widget);
+      }
+      if (!survives) {
+        _dragging = false;
+        if (_selection != null) {
+          _selection = null;
           widget.onSelectionChanged?.call(null);
-        } on Object catch (error, stackTrace) {
-          // The update is rejected and the previous widget stays, so the view
-          // returns to that widget's document and scroll controller. The
-          // selection stays ended, as the listener was told. Each step is
-          // attempted, and the listener's failure is the one reported even
-          // when a step fails too.
-          rethrowAfterCleanup(error, stackTrace, [
-            () => _presentation = previousPresentation,
-            () {
-              if (identical(_scrollController, previousController)) return;
-              final rejected = _scrollController;
-              final rejectedOwned = _ownsScrollController;
-              // A caller controller disposed meanwhile cannot be listened to
-              // again; the view then keeps the rejected one until the next
-              // update replaces it.
-              _swapScrollController(previousController, owned: previouslyOwned);
-              if (rejectedOwned) rejected.dispose();
-            },
-            if (highlightsRefreshed)
-              () {
-                _restoring = oldWidget;
-                try {
-                  _refreshHighlights(oldWidget);
-                } finally {
-                  _restoring = null;
-                }
-              },
-          ]);
         }
       }
+    } on Object catch (error, stackTrace) {
+      // The previous widget stays, so restore its document, highlights, and
+      // scroll controller. A selection already ended stays ended, as the
+      // listener was told. Attempt every step and report the original failure.
+      rethrowAfterCleanup(error, stackTrace, [
+        () => _presentation = previousPresentation,
+        () {
+          if (identical(_scrollController, previousController)) return;
+          final rejected = _scrollController;
+          final rejectedOwned = _ownsScrollController;
+          // A caller controller disposed meanwhile cannot be listened to
+          // again; the view then keeps the rejected one until the next
+          // update replaces it.
+          _swapScrollController(previousController, owned: previouslyOwned);
+          if (rejectedOwned) rejected.dispose();
+        },
+        if (highlightsRefreshed)
+          () {
+            _restoring = oldWidget;
+            try {
+              _refreshHighlights(oldWidget);
+            } finally {
+              _restoring = null;
+            }
+          },
+      ]);
     }
     if (previouslyOwned && !identical(_scrollController, previousController)) {
       previousController.dispose();
