@@ -85,8 +85,10 @@ For upgrade steps, see the [0.1.0 migration guide](MIGRATING_0.1.0.md).
   selection listener throws while a replacement ends the selection keep
   showing, selecting, and copying the previous document, and `DiffView`
   keeps scrolling with the previous widget's scroll controller. `DiffView`
-  rejects an update naming an already disposed `scrollController` with a
-  `StateError`, in every build mode, before it changes anything. A focused
+  also restores the previous document, highlights, and scroll controller
+  when `onHighlightError` throws during a synchronous highlight request.
+  `DiffView` rejects an update naming an already disposed `scrollController`
+  with a `StateError`, in every build mode, before it changes anything. A focused
   `TextInput` or `TextArea` whose replacement controller cannot keep a
   repaired selection stays on its previous controller, and stops listening
   to the replacement. When returning to the previous document, scroll
