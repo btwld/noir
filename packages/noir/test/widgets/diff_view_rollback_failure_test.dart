@@ -159,6 +159,7 @@ void main() {
       expect(screen(), contains('alpha'));
       expect(screen(), isNot(contains('bravo')));
       expect(recording.requests.last, contains('alpha'));
+      expect(recording.requests, hasLength(3));
 
       key.currentState!.show(view('alpha'));
       host.binding.debugFlushFrame();
@@ -258,6 +259,7 @@ void main() {
       );
       expect(host.binding.debugFlushFrame, throwsA(same(failure)));
       expect(previous.requests, [source, source]);
+      expect(rejected.requests, hasLength(1));
       expect(previousErrors, isEmpty);
     });
 

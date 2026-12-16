@@ -1160,6 +1160,22 @@ void main() {
       await session.close();
     });
 
+    test(
+      'a failed size read keeps the width the rows were laid out at',
+      () async {
+        final t = _Terminal(columns: 20);
+        final session = t.open();
+        final value = 'x' * 60;
+        final answer = session.text('Name', initialValue: value);
+        await t.settle();
+        t.failColumns = StateError('the terminal reports no size');
+        t.type('\r');
+        expect(await answer, PromptAnswered(value));
+        expect(t.screen.lines, ['◇ Name xxxxxxxxx...', '']);
+        await session.close();
+      },
+    );
+
     test('accessible mode writes the full answer', () async {
       final t = _Terminal(columns: 12);
       final session = t.open(accessible: true);
@@ -1298,6 +1314,7 @@ final class _Terminal {
   int columns;
   int lines;
   StateError? failWrites;
+  StateError? failColumns;
   final _resizes = StreamController<void>.broadcast(sync: true);
   final _interrupts = StreamController<void>.broadcast(sync: true);
 
@@ -1314,7 +1331,11 @@ final class _Terminal {
   }) => createPromptSessionForTesting(
     output: _Sink(this),
     input: through ?? input,
-    columns: () => columns,
+    columns: () {
+      final failure = failColumns;
+      if (failure != null) throw failure;
+      return columns;
+    },
     lines: () => lines,
     resizes: () => _resizes.stream,
     resizesArePolls: resizesArePolls,
