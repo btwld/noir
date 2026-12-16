@@ -103,7 +103,7 @@ void main() {
         ),
         isTrue,
       );
-      renderer.render(force: true, autoFlush: false);
+      renderer.render(force: true);
       expect(debugResolveBufferCharacters(renderer.debugCurrentBuffer), '██');
       final cells = renderer.debugCurrentBuffer.getDirectAccess();
       expect(cells.getForeground(0, 0), Color.red);

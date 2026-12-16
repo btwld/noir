@@ -7,22 +7,6 @@ import '../helpers/test_element_host.dart';
 
 void main() {
   group('Spinner', () {
-    test('renders a two-cell custom frame with autoFlush accepted', () {
-      final renderer = Renderer.create(2, 1, testing: true);
-      addTearDown(renderer.dispose);
-      final host = TestElementHost(renderer: renderer);
-      addTearDown(host.dispose);
-
-      host.mount(const Spinner(frames: ['..']));
-      host.pumpFrame(buffer: renderer.nextBuffer);
-      renderer.render(autoFlush: true);
-
-      expect(
-        CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer),
-        BufferMatchers.containsText('..'),
-      );
-    });
-
     test(
       'nonpositive intervals are rejected before a repeating run starts',
       () {
@@ -160,6 +144,35 @@ void main() {
       );
     });
 
+    test('frames that are not exactly one cell are rejected', () {
+      for (final frames in <List<String>>[
+        [''],
+        ['ab'],
+        ['|', '中'],
+        ['😀'],
+        ['\n'],
+        ['\t'],
+        ['é', '́'],
+      ]) {
+        final owner = BuildOwner()..setFrameCallback(() {});
+        addTearDown(owner.dispose);
+        expect(
+          () => Spinner(frames: frames).createElement().mount(null, owner),
+          throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'frames')),
+          reason: 'frames: $frames',
+        );
+      }
+    });
+
+    test('one-cell graphemes, including combined ones, are accepted', () {
+      final owner = BuildOwner()..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final element = Spinner(frames: ['é', '⠋', 'x']).createElement()
+        ..mount(null, owner);
+      addTearDown(element.unmount);
+      expect((element.children.single.widget as Text).data, 'é');
+    });
+
     test('a rejected mount surfaces its ArgumentError through cleanup', () {
       // A caller that unmounts in `finally` must still see the primary
       // failure, not a secondary error from disposing a controller that the
@@ -174,6 +187,19 @@ void main() {
           element.unmount();
         }
       }, throwsArgumentError);
+    });
+
+    test('a multi-cell frame is rejected through a parent mount', () {
+      final host = TestElementHost();
+      expect(
+        () => host.mount(
+          const Padding(
+            padding: EdgeInsets.zero,
+            child: Spinner(frames: ['ab']),
+          ),
+        ),
+        throwsArgumentError,
+      );
     });
 
     test('a caller mutating its frame list cannot change the spinner', () {
@@ -214,6 +240,7 @@ void main() {
 
       for (final invalid in <Spinner>[
         const Spinner(frames: [], interval: Duration(milliseconds: 100)),
+        const Spinner(frames: ['ab'], interval: Duration(milliseconds: 100)),
         const Spinner(frames: ['|'], interval: Duration.zero),
       ]) {
         expect(() => element.update(invalid), throwsArgumentError);

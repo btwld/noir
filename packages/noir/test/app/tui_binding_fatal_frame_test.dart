@@ -155,16 +155,14 @@ final class _Fixture {
     void Function(Renderer renderer)? render,
   }) {
     final borrowed = borrowRenderer
-        ? (Renderer.create(20, 3, testing: true)..setAutoFlush(false))
+        ? (Renderer.create(20, 3, testing: true))
         : null;
     if (borrowed != null) addTearDown(borrowed.dispose);
     binding = createTuiBindingForTesting(
       width: 20,
       height: 3,
       headless: headless,
-      renderer: headless
-          ? (Renderer.create(20, 3, testing: true)..setAutoFlush(false))
-          : borrowed,
+      renderer: headless ? (Renderer.create(20, 3, testing: true)) : borrowed,
       terminalPlatform: platform,
       rendererFactory: (width, height) =>
           Renderer.create(width, height, testing: true),

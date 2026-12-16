@@ -163,10 +163,7 @@ void main() {
       addTearDown(renderer.dispose);
 
       final failedFrame = renderer.nextBuffer;
-      expect(
-        () => renderer.render(force: true, autoFlush: false),
-        throwsA(isA<FFIException>()),
-      );
+      expect(() => renderer.render(force: true), throwsA(isA<FFIException>()));
       expect(failedFrame.isInvalidated, isTrue);
       expect(renderer.nextBuffer.isInvalidated, isFalse);
     });

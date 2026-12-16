@@ -60,7 +60,6 @@ class Renderer {
   Buffer? _nextBuffer;
   Buffer? _currentBuffer;
   bool _disposed = false;
-  bool _autoFlush = true;
   final Object _finalizerKey = Object();
 
   void _checkNotDisposed() {
@@ -150,12 +149,12 @@ class Renderer {
   /// stdout writes are synchronous, so rendering never flushes Dart's stdout.
   /// An asynchronous flush there would bind the sink, rejecting a program's
   /// own write that follows the frame, and its failure would escape as an
-  /// unhandled error. [autoFlush] is accepted and has no effect.
+  /// unhandled error.
   ///
   /// **Note**: After calling render(), the current buffer is invalidated.
   /// Any subsequent operations on the old buffer will throw [StateError].
   /// Get a fresh buffer via [nextBuffer].
-  void render({bool force = false, bool? autoFlush}) {
+  void render({bool force = false}) {
     _checkNotDisposed();
     try {
       _bindings.render(_handle, force);
@@ -166,15 +165,6 @@ class Renderer {
       _invalidateBorrowedBuffers();
     }
   }
-
-  /// Sets the value [autoFlush] reports. It has no effect on rendering: see
-  /// [render].
-  void setAutoFlush(bool enabled) {
-    _autoFlush = enabled;
-  }
-
-  /// The value last passed to [setAutoFlush]; it has no effect on rendering.
-  bool get autoFlush => _autoFlush;
 
   /// Sets the terminal background color to [color].
   void setBackgroundColor(Color color) {

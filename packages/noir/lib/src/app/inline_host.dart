@@ -116,8 +116,7 @@ final class InlineHost implements Disposable {
     _columns = _capped(initialColumns);
     final rowWidth = _rowWidth(_columns);
 
-    final renderer = Renderer.create(rowWidth, 1, testing: true)
-      ..setAutoFlush(false);
+    final renderer = Renderer.create(rowWidth, 1, testing: true);
     _renderer = renderer;
     TuiBinding? binding;
     try {

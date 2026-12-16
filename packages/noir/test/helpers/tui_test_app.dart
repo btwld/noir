@@ -24,8 +24,7 @@ TuiTestApp createTuiTestApp(
   TerminalInputDriverFactory? inputDriverFactory,
   void Function(int exitCode)? exitProcess,
 }) {
-  final renderer = Renderer.create(width, height, testing: true)
-    ..setAutoFlush(false);
+  final renderer = Renderer.create(width, height, testing: true);
   final binding = createTuiBindingForTesting(
     width: width,
     height: height,

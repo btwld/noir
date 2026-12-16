@@ -1,5 +1,179 @@
 # Changelog
 
+## 0.1.0
+
+Adds `PromptSession`, which asks confirm, select, and text questions inline
+without taking over the screen, adds a light theme palette, and tightens
+error handling, rendering, and drive mode across the framework. It removes
+one inert low-level API, so it moves to 0.1.0. The native ABI and bundled
+native artifacts are unchanged from 0.0.9. This remains an early release,
+not a 1.0 claim.
+
+For upgrade steps, see the [0.1.0 migration guide](MIGRATING_0.1.0.md).
+
+### Added
+
+- `PromptSession` asks `confirm`, `select`, and `text` questions in a few
+  rows below the cursor on stderr and leaves a one-line receipt in the
+  scrollback; a sensitive answer is masked. Each question completes with a
+  `PromptResult`: `PromptAnswered`, `PromptCancelled` with a
+  `PromptCancelReason` (Escape, Ctrl+C, or end of input), or
+  `PromptUnavailable`. A question is unavailable, and nothing is read, when
+  standard input or the output is not a terminal or cannot redraw in place,
+  when standard input is already being read elsewhere or has ended, and
+  when the session is closed. Ctrl+C cancels the question and leaves
+  exiting to the program. Questions use the terminal's own colors, so its
+  theme shades them; pass `colors: false` to write none when `NO_COLOR` is
+  set, and `accessible: true` to ask in plain lines. Close the session so
+  the program can exit: a Dart program can read standard input only once,
+  so after the session releases it nothing else in the program can read
+  it. `example/new_project.dart` shows a short wizard.
+- `ThemeData.light`, a palette for light terminals. Both built-in palettes
+  keep every text token at a WCAG contrast of at least 4.5:1 on their
+  surfaces.
+- `Border.titleColor` and `BoxOptions.titleColor` color a box title apart
+  from its border.
+
+### Changed
+
+- `ChangeNotifier` and `AnimationController` status listeners and ticker
+  callbacks now run in, and report failures to, the zone that registered
+  them, and the remaining callbacks still run.
+- `TuiBinding.dispose`, `TuiBinding.handleResize`, `TuiApp.exit`, and
+  `TuiApp.dispose` throw `StateError` without changing anything when called
+  while the tree is mounted, built, laid out, or painted. Ticker and event
+  callbacks may still end the app.
+- When a frame or an input handler fails where no zone handles the error, a
+  session that set up the terminal itself now restores it before the error
+  escapes. A guarded zone, a headless or borrowed-renderer host, and an
+  inline host keep running so they can recover. A failure while the
+  binding's renderer presents a frame stops any host, since its output is
+  broken.
+- **Breaking prerelease change:** a `Spinner` frame must be one grapheme
+  exactly one cell wide. A frame such as `'.. '` or a two-cell emoji now
+  throws an `ArgumentError` when the spinner mounts, in every build mode.
+- These invalid arguments now throw an `ArgumentError` in release builds
+  too, where only a debug assertion caught them before: a negative
+  `ProgressBar` width, a non-positive `DiffView.splitColumnWidth`, a
+  `TextInput` or `TextArea` given both a controller and a value, a
+  `ListView` with a negative item count or height or an item extent below
+  one, and a `DataTable` with a negative row count or a height with no
+  room for a row.
+- An unstyled `Text`, `Text.rich`, or `RichText` now takes the enclosing
+  `Theme`'s `text` color instead of white, so it stays readable on
+  `ThemeData.light`. Spans that set no style inherit it, a `TextStyle`
+  keeps its own color (white unless given one), and text with no `Theme`
+  above it stays white. A render-object widget re-applies its
+  configuration when an inherited widget it read changes, as in Flutter.
+- An `Autocomplete` whose parent leaves no row under its field no longer
+  lets Tab focus the hidden option list or Enter select an option nobody
+  can see. Focus the list held returns to the field, which keeps editing,
+  and the list comes back when the space does.
+- `State.deferDispose` waits for the descendants that a `LayoutBuilder`
+  below its state rebuilds during layout. `DataTable`, `TreeView`, and
+  `Autocomplete` fit their rows to their parent that way, so their cells,
+  and the viewport and text controllers they borrow, released a retired
+  resource before moving to its replacement.
+- A `State.didUpdateWidget` that throws now rejects the whole update: the
+  state and its element keep the previous widget, and the subtree is not
+  rebuilt. A widget that rejects an invalid configuration, such as a
+  `ListView` with an item extent of zero, keeps working with its previous
+  configuration and controller, and a corrected update replaces it.
+  `Slider`, `TabSelect`, and `Autocomplete` reject an invalid update before
+  they adopt or release a focus node, so a rejected update leaves them on
+  the node their widget names. `DiffView` and `MarkdownView` whose
+  selection listener throws while a replacement ends the selection keep
+  showing, selecting, and copying the previous document, and `DiffView`
+  keeps scrolling with the previous widget's scroll controller. `DiffView`
+  rejects an update naming an already disposed `scrollController` with a
+  `StateError`, in every build mode, before it changes anything. A focused
+  `TextInput` or `TextArea` whose replacement controller cannot keep a
+  repaired selection stays on its previous controller, and stops listening
+  to the replacement. When returning to the previous document, scroll
+  controller, or text controller fails too, these widgets still report the
+  failure that rejected the update, with its original stack trace.
+- `TextOverflow.ellipsis` now ends every horizontally cut line on a
+  grapheme boundary, instead of stamping the last three cells of the box.
+- `DocumentView`, `CodeView`, `DiffView`, and `TextTable` keep a selection
+  only while their text is unchanged or grows at the end, so a view that
+  follows a log keeps the range being copied. Growth that joins the old
+  last character to the new text, as a lone regional indicator pairing
+  with an appended one, also ends the selection, because its end would
+  fall inside the joined character. Any other replacement now
+  ends the selection and its drag; before, a selection survived any
+  replacement its offsets still fit, and could split a grapheme. A view
+  that drops its oldest lines therefore loses its selection on each
+  update. `MarkdownView` ends its selection and drag on any change to its
+  source. Each of these views also ends its selection and drag, and reports
+  the change, when `selectable` turns off.
+- An unfocused `Panel` draws its title in the muted text color, the
+  highlighted `Select` option is bold as well as filled, and `DiffView`
+  mixes its row tints from the theme, so each stays readable on both
+  palettes and without color. `ThemeData.dark`, which is also the default
+  palette, has a brighter danger color, so text in it meets the same
+  contrast.
+- Drive mode presents frames without keeping every byte in a growing sink,
+  and a frame that throws while it paints or presents leaves the last
+  presented frame, cursor, and frame count for a capture to read. Until
+  the repaint after a resize to a new size, a capture shows a blank frame
+  with the cursor hidden. An app
+  launched by `noir_driver` 0.1.0 shuts down when its driver goes away, and
+  `waitStable` times out on a monotonic clock, never sleeps past its
+  budget, and does not count a poll that lands after it.
+- A focused `TextInput` or `TextArea` whose caret a parent clips away, as
+  a column overflowing a shrunk terminal does, or places outside the frame,
+  as an unclipped `Stack` can, hides the terminal cursor until the caret's
+  cell shows again, and keeps its focus.
+- A duplicate sibling key error names the parent, the widget that built
+  it, and both child positions.
+
+### Removed
+
+- **Breaking prerelease change:** `Renderer.autoFlush`,
+  `Renderer.setAutoFlush`, and the `autoFlush` argument of
+  `Renderer.render`, from `package:noir/noir_low_level.dart`. Rendering no
+  longer flushes Dart's stdout: OpenTUI writes and flushes each frame
+  itself, and Dart's stdout writes are synchronous. The flush only bound
+  the sink, so a program's own write right after a frame failed, and a
+  broken pipe escaped as an unhandled error. To migrate, delete calls to
+  `setAutoFlush`, reads of `autoFlush`, and the `autoFlush:` argument; no
+  replacement is needed.
+
+### Fixed
+
+- A `TerminalImage` whose creation fails releases its native handle once
+  and reports the first error.
+- Hot reload registration is transactional, releases a disposed app, and
+  times its connection wait on a monotonic clock.
+- Painting stays inside each widget's box: an obscured `TextInput`
+  placeholder keeps its cell widths, a zero-size `TextArea` paints nothing,
+  document line-number gutters clip, a collapsed `AsciiFont` selection
+  covers no glyph, and `Wrap` and `TabSelect` clip.
+- A render object that asks to repaint while it paints is painted in the
+  next frame instead of being forgotten.
+- Scroll arrows sit on the real edges of a `ListView` and of a one-row
+  `Select`. `Autocomplete`, `TreeView`, and `DataTable` fit their lists to
+  the parent, and the `DataTable` sort arrow keeps its own header cell.
+- `Slider` maps its first and last cells to its bounds and shows its focus:
+  a focused, enabled slider draws a grip, a heavy line across the track in
+  the middle of its thumb, and the default thumb takes the accent while
+  focused and the scrollbar thumb color otherwise. An explicit `thumbColor`
+  applies in both focus states, with a black or white grip that contrasts
+  with the thumb as blended over the track, and a disabled slider stays
+  muted.
+  `ProgressBar` fills from the width its parent offers.
+- Drive-mode extensions register transactionally, and a resize to the size
+  already shown keeps the presented image frame.
+- The inline progress example reports success only after every step, and
+  the examples mark failures with a symbol as well as color.
+
+### Documentation
+
+- Contributor guidance names the terminal conventions Noir follows, and the
+  widget catalog shows frames captured from the runnable examples. The
+  platform limitations page records that a full-screen app does not follow
+  `NO_COLOR` by itself.
+
 ## 0.0.9
 
 Commands can keep plain output on native targets without a bundled library.

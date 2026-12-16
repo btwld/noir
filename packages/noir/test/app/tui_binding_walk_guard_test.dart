@@ -184,8 +184,7 @@ final class _Fixture {
     });
   }
 
-  final Renderer renderer = Renderer.create(20, 3, testing: true)
-    ..setAutoFlush(false);
+  final Renderer renderer = Renderer.create(20, 3, testing: true);
   late final TuiBinding binding = createTuiBindingForTesting(
     width: 20,
     height: 3,

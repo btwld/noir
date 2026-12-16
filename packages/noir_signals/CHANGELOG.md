@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0
+
+Pairs this companion with Noir 0.1.0.
+
+### Changed
+
+- Requires `noir: ^0.1.0`.
+
+### Fixed
+
+- `useDisposable` and the hooks built on it, and `useAnimationController`,
+  now dispose a controller retired by a key change after the host updates
+  its descendants, as `useSignal` already did, rather than while children
+  built from the previous configuration still hold it. Teardown still
+  disposes at once.
+
 ## 0.0.5
 
 ### Changed

@@ -22,8 +22,7 @@ class BufferCapture {
   /// captures. Pass [layoutConstraints] when the scene must model a specific
   /// root contract, such as a full terminal's tight dimensions.
   BufferCapture({this.width = 80, this.height = 24, this.layoutConstraints}) {
-    _renderer = Renderer.create(width, height, testing: true)
-      ..setAutoFlush(false);
+    _renderer = Renderer.create(width, height, testing: true);
   }
   late final Renderer _renderer;
   final int width;
@@ -55,7 +54,7 @@ class BufferCapture {
         ..mount(widget)
         ..pumpFrame(buffer: buffer, constraints: layoutConstraints);
       final cursor = CapturedCursor.fromController(host.owner.cursorController);
-      _renderer.render(force: true, autoFlush: false);
+      _renderer.render(force: true);
       captured = CapturedBuffer.fromBuffer(
         _renderer.debugCurrentBuffer,
         cursor: cursor,

@@ -35,7 +35,6 @@ class KeyDriver {
   }) : _renderer = paintFrames
            ? Renderer.create(width, height, testing: true)
            : null {
-    _renderer?.setAutoFlush(false);
     app = TuiBinding(
       width: width,
       height: height,

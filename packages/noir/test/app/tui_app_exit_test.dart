@@ -216,7 +216,7 @@ TuiApp _mountForExit(
   Widget widget, {
   required void Function(int exitCode) exitCodeSink,
 }) {
-  final renderer = Renderer.create(8, 2, testing: true)..setAutoFlush(false);
+  final renderer = Renderer.create(8, 2, testing: true);
   addTearDown(renderer.dispose);
   final binding = createTuiBindingForTesting(
     width: 8,
