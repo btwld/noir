@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'color.dart';
+
 const _borderCharacterCount = 11;
 
 /// Validates and snapshots a custom OpenTUI border character table.
@@ -61,6 +63,7 @@ final class BoxOptions {
     this.fill = false,
     this.title,
     this.titleAlignment = TextAlign.left,
+    this.titleColor,
     List<int>? borderChars,
   }) : borderChars = snapshotBorderChars(borderChars);
 
@@ -75,6 +78,9 @@ final class BoxOptions {
 
   /// Horizontal alignment of [title].
   final TextAlign titleAlignment;
+
+  /// Foreground of [title], or null to draw it in the border's color.
+  final Color? titleColor;
 
   /// Optional 11-code-point border glyph table.
   ///

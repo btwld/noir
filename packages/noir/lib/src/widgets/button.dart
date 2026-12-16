@@ -79,7 +79,7 @@ class _ButtonState extends State<Button>
   @override
   void didUpdateWidget(Button oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
   }
 
   @override

@@ -890,7 +890,20 @@ void main() {
       initialSearch.completeError(Exception('search unavailable'));
       await _settle(app);
 
-      expect(_render(app), contains('Search unavailable'));
+      // Marked as an error without color, with the reason and the next step
+      // lined up under the title.
+      final lines = _render(app).split('\n');
+      final title = lines.indexWhere((l) => l.contains('✗ Search unavailable'));
+      expect(title, isNot(-1));
+      final column = lines[title].indexOf('✗');
+      expect(
+        lines[title + 1].substring(column),
+        startsWith('  Exception: search unavailable'),
+      );
+      expect(
+        lines[title + 2].substring(column),
+        startsWith('  Edit the query'),
+      );
       expect(_render(app), contains('Enter search   Esc quit'));
       expect(_render(app), isNot(contains('Tab results')));
       expect(_render(app), isNot(contains('SORT  ')));

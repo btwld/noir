@@ -87,6 +87,45 @@ void main() {
     expect(frame.getForegroundColor(0, title.y), Color.yellow);
   });
 
+  test('an unfocused title stays readable against a quiet border', () {
+    for (final theme in const [ThemeData.dark, ThemeData.light]) {
+      final frame = _capture(
+        Theme(
+          data: theme,
+          child: const Panel(title: 'Pane', width: 16, child: Text('Body')),
+        ),
+      );
+
+      final title = frame.findText('Pane').single;
+      expect(
+        frame.getForegroundColor(title.x, title.y),
+        _painted(theme.textMuted),
+        reason: 'the title is text, so it takes a text token',
+      );
+      expect(frame.getForegroundColor(0, title.y), _painted(theme.border));
+    }
+  });
+
+  test('a border title can take its own color', () {
+    final frame = _capture(
+      Container(
+        width: 12,
+        height: 3,
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: Color.blue,
+            title: 'Box',
+            titleColor: Color.yellow,
+          ),
+        ),
+      ),
+    );
+
+    final title = frame.findText('Box').single;
+    expect(frame.getForegroundColor(title.x, title.y), Color.yellow);
+    expect(frame.getForegroundColor(0, title.y), Color.blue);
+  });
+
   test('untitled focused chrome still exposes its marker', () {
     final frame = _capture(
       const Panel(focused: true, width: 10, child: Text('Body')),

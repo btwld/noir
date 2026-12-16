@@ -377,12 +377,12 @@ void main() {
       },
     );
 
-    host.mount(buildRoot());
+    // A listener reports its failure to the zone that registered it, so the
+    // state's listeners are registered where this test collects errors.
+    void collect(Object error, StackTrace stackTrace) => errors.add(error);
+    runZonedGuarded(() => host.mount(buildRoot()), collect);
 
-    runZonedGuarded(
-      () => host.update(buildRoot()),
-      (error, stackTrace) => errors.add(error),
-    );
+    runZonedGuarded(() => host.update(buildRoot()), collect);
     expect(errors, hasLength(1));
     expect(errors.single, _effectRebuildError);
     expect(log, <String>[
@@ -390,10 +390,7 @@ void main() {
       'cleanup',
       'effect',
     ], reason: 'the replacement effect is still attempted after cleanup');
-    runZonedGuarded(
-      () => counter.value++,
-      (error, stackTrace) => errors.add(error),
-    );
+    runZonedGuarded(() => counter.value++, collect);
     expect(errors, hasLength(1), reason: 'the effect guard must be restored');
   });
 
@@ -468,12 +465,12 @@ void main() {
       },
     );
 
-    host.mount(buildRoot());
+    // A listener reports its failure to the zone that registered it, so the
+    // state's listeners are registered where this test collects errors.
+    void collect(Object error, StackTrace stackTrace) => errors.add(error);
+    runZonedGuarded(() => host.mount(buildRoot()), collect);
     key = 1;
-    runZonedGuarded(
-      () => host.update(buildRoot()),
-      (error, stackTrace) => errors.add(error),
-    );
+    runZonedGuarded(() => host.update(buildRoot()), collect);
 
     expect(errors, hasLength(1));
     expect(errors.single, _effectRebuildError);
@@ -492,29 +489,35 @@ void main() {
     final errors = <Object>[];
     final log = <String>[];
 
-    host.mount(
-      SignalBuilder(
-        builder: (context) {
-          final counter = useState<int>(0);
-          useEffect(
-            () => () {
-              log.add('first');
-            },
-            const <Object?>[],
-          );
-          useEffect(
-            () => () {
-              log.add('second');
-              counter.value++;
-            },
-            const <Object?>[],
-          );
-          return const Container();
-        },
+    // A listener reports its failure to the zone that registered it, so the
+    // state's listeners are registered where this test collects errors.
+    void collect(Object error, StackTrace stackTrace) => errors.add(error);
+    runZonedGuarded(
+      () => host.mount(
+        SignalBuilder(
+          builder: (context) {
+            final counter = useState<int>(0);
+            useEffect(
+              () => () {
+                log.add('first');
+              },
+              const <Object?>[],
+            );
+            useEffect(
+              () => () {
+                log.add('second');
+                counter.value++;
+              },
+              const <Object?>[],
+            );
+            return const Container();
+          },
+        ),
       ),
+      collect,
     );
 
-    runZonedGuarded(host.dispose, (error, stackTrace) => errors.add(error));
+    runZonedGuarded(host.dispose, collect);
 
     expect(errors, hasLength(1));
     expect(errors.single, _effectRebuildError);

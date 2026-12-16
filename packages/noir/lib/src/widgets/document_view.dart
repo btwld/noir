@@ -68,6 +68,30 @@ final class DocumentScrollScope extends InheritedWidget {
       handlesHorizontalScrolling != oldWidget.handlesHorizontalScrolling;
 }
 
+/// Whether a selection into [previous] still names the same graphemes once
+/// the text is [next].
+///
+/// True when the text is unchanged, as after a style-only update, and when
+/// [next] only appends to [previous] and the end of [previous] is still a
+/// grapheme boundary in [next], as when a view follows a growing log.
+/// Appending can only change the boundary where the two texts meet, so the
+/// helper checks that boundary itself: the last grapheme of [previous] must
+/// still be a whole grapheme in [next]. Counting graphemes is not enough,
+/// because a lone regional indicator followed by two appended ones pairs
+/// with the first of them and leaves the second alone, which keeps the
+/// count but moves the boundary past the old end. Any other replacement may
+/// move the graphemes a selection names, or split one, so the selection and
+/// any drag that is extending it end with the old text.
+@internal
+bool selectionSurvivesReplacement(String previous, String next) {
+  if (previous == next) return true;
+  if (!next.startsWith(previous)) return false;
+  if (previous.isEmpty) return true;
+  final last = previous.characters.last;
+  final seam = next.substring(previous.length - last.length);
+  return seam.characters.first == last;
+}
+
 /// Maps selectable descendant blocks into one composed document stream.
 @internal
 final class DocumentSelectionScope extends InheritedWidget {
@@ -376,6 +400,9 @@ final class DocumentView extends StatefulWidget {
   final bool wrap;
 
   /// Whether pointer and keyboard selection are enabled.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Whether a source-line gutter is painted.
@@ -533,12 +560,11 @@ final class _DocumentViewState extends State<DocumentView>
   @override
   void didUpdateWidget(DocumentView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
-    if (widget.plainText != oldWidget.plainText) {
-      final selection = _selection;
-      if (selection != null && selection.end > widget.plainText.length) {
-        _setSelection(null);
-      }
+    syncFocusNode();
+    if (!widget.selectable ||
+        !selectionSurvivesReplacement(oldWidget.plainText, widget.plainText)) {
+      _dragging = false;
+      _setSelection(null);
     }
   }
 
@@ -1073,28 +1099,38 @@ final class _RenderDocument extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    if (size.width <= 0 || size.height <= 0) return;
     final origin = offset + Offset(x, y);
-    context.canvas.fillRect(origin & size, _backgroundColor);
-    final scrollY = _scrollY.clamp(0, _metrics.maxScrollY);
-    final scrollX = _scrollX.clamp(0, _metrics.maxScrollX);
-    if (_rowBackgrounds.isNotEmpty) {
-      _paintRowBackgrounds(context, origin, scrollX, scrollY);
+    final canvas = context.canvas..save();
+    try {
+      // A gutter wider than the viewport would otherwise label cells that
+      // belong to a neighbour.
+      canvas
+        ..clipRect(origin & size)
+        ..fillRect(origin & size, _backgroundColor);
+      final scrollY = _scrollY.clamp(0, _metrics.maxScrollY);
+      final scrollX = _scrollX.clamp(0, _metrics.maxScrollX);
+      if (_rowBackgrounds.isNotEmpty) {
+        _paintRowBackgrounds(context, origin, scrollX, scrollY);
+      }
+      if (_showLineNumbers) {
+        _paintGutter(context, origin, scrollY);
+      }
+      final gutter = _metrics.gutterWidth;
+      canvas.drawTextLayout(
+        _layout,
+        Offset(origin.dx + gutter, origin.dy),
+        sourceRect: Rect.fromLTWH(
+          scrollX,
+          scrollY,
+          math.max(0, size.width - gutter),
+          size.height,
+        ),
+        selection: _selection,
+      );
+    } finally {
+      canvas.restore();
     }
-    if (_showLineNumbers) {
-      _paintGutter(context, origin, scrollY);
-    }
-    final gutter = _metrics.gutterWidth;
-    context.canvas.drawTextLayout(
-      _layout,
-      Offset(origin.dx + gutter, origin.dy),
-      sourceRect: Rect.fromLTWH(
-        scrollX,
-        scrollY,
-        math.max(0, size.width - gutter),
-        size.height,
-      ),
-      selection: _selection,
-    );
   }
 
   /// Fills each visual row that a [DocumentRowBackground] touches.

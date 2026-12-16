@@ -127,6 +127,20 @@ final class PaintingContext {
   }
 }
 
+/// Whether a cell painted at [cell] through [context] would show: inside the
+/// frame being painted, when [PaintingContext.cellMetrics] gives its size,
+/// and inside the clip the canvas applies. An editor publishes its terminal
+/// cursor only on such a cell, so an unclipped ancestor that positions it
+/// outside the frame cannot show a caret there.
+@internal
+bool paintingContextShowsCell(PaintingContext context, Offset cell) {
+  if (cell.dx < 0 || cell.dy < 0) return false;
+  final frame = context.cellMetrics;
+  if (frame.columns > 0 && cell.dx >= frame.columns) return false;
+  if (frame.rows > 0 && cell.dy >= frame.rows) return false;
+  return tuiCanvasClipContains(context.canvas, cell);
+}
+
 /// Owns render-object layout and paint invalidation for the current tree.
 final class PipelineOwner {
   /// Creates a pipeline owner.
@@ -142,12 +156,18 @@ final class PipelineOwner {
   /// that pass raised and did not answer, and the flush owes another pass.
   final Set<RenderObject> _relayoutRequests = Set<RenderObject>.identity();
   bool _flushingLayout = false;
+  bool _flushingPaint = false;
   final Set<RenderObject> _nodesNeedingPaint = Set<RenderObject>.identity();
   Constraints? _lastRootConstraints;
   bool _disposed = false;
 
   /// Whether any attached render object is waiting for layout.
   bool get debugNeedsLayout => _nodesNeedingLayout.isNotEmpty;
+
+  /// Whether [flushLayout] or [flushPaint] is running, so the render tree
+  /// is being walked and must not be torn down or resized.
+  @internal
+  bool get isFlushing => _flushingLayout || _flushingPaint;
 
   /// Whether any attached render object is waiting for paint.
   bool get debugNeedsPaint => _nodesNeedingPaint.isNotEmpty;
@@ -249,6 +269,12 @@ final class PipelineOwner {
   static const int maxLayoutPasses = 3;
 
   /// Flush the paint queue by delegating root painting to [paintRoot].
+  ///
+  /// The queue is cleared before [paintRoot] runs, so a render object that
+  /// marks itself or another node as needing paint while this pass paints
+  /// stays dirty and requests another frame instead of being forgotten. If
+  /// [paintRoot] throws, [root] is marked dirty again so the next frame
+  /// retries the paint, and the original error propagates.
   bool flushPaint(
     RenderObject root,
     void Function(RenderObject root) paintRoot,
@@ -257,10 +283,29 @@ final class PipelineOwner {
       return false;
     }
 
-    paintRoot(root);
     root._clearPaintDirtySubtree();
     _nodesNeedingPaint.clear();
+    final wasFlushingPaint = _flushingPaint;
+    _flushingPaint = true;
+    try {
+      paintRoot(root);
+    } on Object {
+      keepPaintPending(root);
+      rethrow;
+    } finally {
+      _flushingPaint = wasFlushingPaint;
+    }
     return true;
+  }
+
+  /// Leaves [root] needing paint without asking for a frame, so the next
+  /// frame paints it again: after its paint throws, or after a host fails to
+  /// present the frame [flushPaint] painted.
+  @internal
+  void keepPaintPending(RenderObject root) {
+    if (_disposed || !identical(root._pipelineOwner, this)) return;
+    root._needsPaint = true;
+    _nodesNeedingPaint.add(root);
   }
 
   /// Dispose this pipeline owner and clear pending work.

@@ -30,3 +30,25 @@ final class FirstErrorRecorder {
     }
   }
 }
+
+/// Attempts every [cleanup] step on a path that already failed with [error],
+/// then rethrows [error] with its original [stackTrace].
+///
+/// The rollback counterpart of [FirstErrorRecorder]: the failure that led
+/// here is the first error, so a cleanup step that also fails never replaces
+/// it, and every later step still runs.
+@internal
+Never rethrowAfterCleanup(
+  Object error,
+  StackTrace stackTrace,
+  Iterable<void Function()> cleanup,
+) {
+  for (final step in cleanup) {
+    try {
+      step();
+    } on Object {
+      // The failure that led here remains the one reported.
+    }
+  }
+  Error.throwWithStackTrace(error, stackTrace);
+}

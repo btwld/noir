@@ -517,7 +517,9 @@ Badge(label: 'STAGED', variant: BadgeVariant.success)
 
 ### ProgressBar
 
-One row, `width` cells, eighth-cell steps. `value` is clamped to `0..1`.
+One row, `width` cells, eighth-cell steps. `value` is clamped to `0..1`. A
+parent that offers fewer cells shrinks the bar, and the fill is computed from
+the cells it gets. A negative `width` throws `ArgumentError`.
 
 ```dart
 const ProgressBar({
@@ -533,6 +535,8 @@ const ProgressBar({
 
 One-cell animated glyph. Animates while mounted; remove it when the work
 ends. `SpinnerFrames.dots` needs Braille; `SpinnerFrames.line` is ASCII.
+An empty frame list or a non-positive interval throws `ArgumentError`. The
+spinner copies its frames, so mutating the list later has no effect.
 
 ```dart
 const Spinner({
@@ -752,7 +756,9 @@ const Text(
 const Text.rich(TextSpan textSpan, { /* same styling args */ })
 ```
 
-`style` defaults to white foreground when omitted.
+When `style` is omitted, the text takes the enclosing `Theme`'s `text`
+color, or white with no `Theme` above it. A `TextStyle` sets its own
+color, white unless given one, and a span's style replaces its parent's.
 
 ### TextStyle
 
@@ -842,6 +848,7 @@ Wrap(
 
 `Wrap` supports horizontal and vertical runs. Its `spacing`, `runSpacing`,
 main-run alignment, run alignment, and cross alignment are all cell-based.
+Runs that overflow a constrained width or height are clipped to the `Wrap`.
 
 ### TabSelect and Slider
 
@@ -872,7 +879,11 @@ viewport-based option list. `TabSelect` is the horizontal navigation surface.
 `Slider` is controlled: it proposes a value through `onChanged`, and the
 caller rebuilds with that value. A null callback disables pointer and keyboard
 input. It supports either `Axis`, pointer drag, arrows, PageUp/PageDown,
-Home/End, `step`, and a viewport-sized thumb.
+Home/End, `step`, and a viewport-sized thumb. A focused slider draws a grip
+in the middle of its thumb, so focus does not rely on color. Without a
+`thumbColor`, the thumb is the accent while focused and the scrollbar thumb
+color otherwise; an explicit `thumbColor` applies in both focus states, and a
+disabled slider is muted.
 
 ```dart
 Slider(

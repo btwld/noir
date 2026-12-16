@@ -11,8 +11,9 @@ void main() {
       'lib/src/framework/owner.dart',
     ).readAsStringSync();
 
+    // test/framework/focus_transition_test.dart holds that a disposed
+    // FocusManager stops routing keys.
     expect(focusManagerSource, contains('InputSubscription'));
-    expect(focusManagerSource, contains('_keySubscription.cancel()'));
     expect(
       buildOwnerSource,
       contains('attempt(focusManager.dispose)'),
@@ -32,25 +33,29 @@ void main() {
       fileSource.indexOf('class FocusNode '),
       fileSource.indexOf('class FocusScopeNode '),
     );
+    // test/framework/framework_identity_collections_test.dart holds the
+    // view's behavior; this holds that nothing else stores or writes it.
     expect(
       RegExp(r'Set<FocusNode>\.identity\(\)').allMatches(source),
       hasLength(1),
     );
+    final stores = RegExp(
+      r'final Set<FocusNode> (\w+) = Set<FocusNode>\.identity\(\);',
+    ).allMatches(source).toList();
+    expect(stores, hasLength(1));
+    final store = stores.single.group(1)!;
+    final views = RegExp(
+      r'late final Set<FocusNode> (\w+) =\s*'
+      r'UnmodifiableSetView<FocusNode>\(\s*(\w+),?\s*\)',
+    ).allMatches(source).toList();
+    expect(views, hasLength(1));
+    expect(views.single.group(2), store, reason: 'the view wraps the store');
+    final view = views.single.group(1)!;
+    expect(source, contains('Iterable<FocusNode> get children => $view;'));
     expect(
       RegExp(
-        r'late final Set<FocusNode> \w+ =\s*'
-        r'UnmodifiableSetView<FocusNode>\(',
-      ).allMatches(source),
-      hasLength(1),
-    );
-    expect(
-      source,
-      contains('Iterable<FocusNode> get children => _childrenView;'),
-    );
-    expect(source, isNot(contains('get children => _children;')));
-    expect(
-      RegExp(
-        r'_children\.(add|addAll|clear|remove|removeAll|removeWhere|retainAll|retainWhere)\(',
+        '${RegExp.escape(store)}\\.(add|addAll|clear|remove|removeAll|'
+        r'removeWhere|retainAll|retainWhere)\(',
       ).allMatches(source).map((match) => match.group(1)),
       ['add', 'remove'],
     );

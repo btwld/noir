@@ -265,6 +265,49 @@ void main() {
     );
 
     test(
+      'a failed notice is marked in the gutter, not by color alone',
+      () async {
+        final snapshot = AgentSessionSnapshot(
+          sessionId: 'failed-notice',
+          model: 'sonnet',
+          permissionMode: AgentPermissionMode.review,
+          entries: const [
+            AgentSnapshotEntry(
+              id: 'ok',
+              kind: AgentSnapshotEntryKind.notice,
+              text: 'Session resumed',
+            ),
+            AgentSnapshotEntry(
+              id: 'failed',
+              kind: AgentSnapshotEntryKind.notice,
+              text: 'Backend stream failed',
+              failed: true,
+            ),
+          ],
+        );
+        final backend = ReplayAgentBackend(
+          snapshots: {'failed-notice': snapshot},
+        );
+        final controller = AgentSessionController(backend: backend);
+        await controller.start();
+        await controller.loadSession('failed-notice');
+        final harness = await _ChatHarness.create(
+          backend: backend,
+          controller: controller,
+          width: 80,
+          height: 24,
+        );
+        addTearDown(harness.close);
+
+        final frame = harness.app.captureFrame();
+        final failed = frame.findText('Backend stream failed').single;
+        expect(frame.getChar(failed.x - 2, failed.y), '✗');
+        final ok = frame.findText('Session resumed').single;
+        expect(frame.getChar(ok.x - 2, ok.y), ' ');
+      },
+    );
+
+    test(
       'the continuous transcript scrolls and keeps no left border',
       () async {
         final snapshot = AgentSessionSnapshot(
@@ -357,11 +400,11 @@ void main() {
       final addition = expanded.findText("return 'after';").single;
       expect(
         expanded.getBackgroundColor(deletion.x, deletion.y).toHex(),
-        '#380f0fff',
+        '#2c1415ff',
       );
       expect(
         expanded.getBackgroundColor(addition.x, addition.y).toHex(),
-        '#0d331aff',
+        '#0f2711ff',
       );
 
       harness.backend
@@ -435,11 +478,11 @@ void main() {
         final addition = permissionFrame.findText("return 'after';").single;
         expect(
           permissionFrame.getBackgroundColor(deletion.x, deletion.y).toHex(),
-          '#380f0fff',
+          '#2c1415ff',
         );
         expect(
           permissionFrame.getBackgroundColor(addition.x, addition.y).toHex(),
-          '#0d331aff',
+          '#0f2711ff',
         );
 
         harness.app.mockInput

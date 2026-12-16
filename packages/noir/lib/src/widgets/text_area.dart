@@ -188,7 +188,7 @@ class _TextAreaState extends State<TextArea>
   @override
   void didUpdateWidget(TextArea oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     syncController(oldWidget.controller, oldWidget.value);
   }
 
@@ -681,6 +681,12 @@ class RenderTextArea extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    // A zero-extent field owns no cell: no placeholder, text, or cursor may
+    // land on a neighbour's row or column.
+    if (width <= 0 || height <= 0) {
+      _cursorController.hideCursorFor(this);
+      return;
+    }
     final originX = offset.dx + x;
     final originY = offset.dy + y;
     final canvas = context.canvas;
@@ -783,10 +789,17 @@ class RenderTextArea extends RenderBox {
           ? width - 1
           : cursor.cell;
       final cursorCol = cursorCell - effectiveScrollCell;
+      // A caret clipped away, as when an overflowing parent cuts this area
+      // off, or placed outside the frame would show on a cell the area never
+      // painted.
       if (cursorRow >= 0 &&
           cursorRow < height &&
           cursorCol >= 0 &&
-          cursorCol < width) {
+          cursorCol < width &&
+          paintingContextShowsCell(
+            context,
+            Offset(originX + cursorCol, originY + cursorRow),
+          )) {
         _cursorController.showCursor(
           this,
           originX + cursorCol,

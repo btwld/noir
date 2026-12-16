@@ -156,14 +156,9 @@ abstract class Element {
     try {
       newChild.mount(parentForNewChild, parentForNewChild.owner);
     } on Object catch (error, stackTrace) {
-      if (newChild.mounted) {
-        try {
-          newChild.unmount();
-        } on Object {
-          // The mount failure remains primary after rollback is attempted.
-        }
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [
+        if (newChild.mounted) newChild.unmount,
+      ]);
     }
     return newChild;
   }
@@ -517,7 +512,15 @@ class StatefulElement extends _ElementBase {
     widget = newWidget;
     _updateGlobalKeyForUpdate(oldWidget, newWidget);
     _reconcile(() {
-      _state.updateWidget(newWidget as StatefulWidget);
+      try {
+        _state.updateWidget(newWidget as StatefulWidget);
+      } on Object {
+        // The state rejected the update and kept the old widget; so does
+        // this element, and its children stay built from it.
+        widget = oldWidget;
+        _updateGlobalKeyForUpdate(newWidget, oldWidget);
+        rethrow;
+      }
       rebuild();
     });
   }
@@ -788,15 +791,26 @@ class RenderObjectElement extends Element {
 
   @override
   void update(Widget newWidget) {
+    // The rebuild this runs applies the new widget to the render object.
     super.update(newWidget);
-    final renderObjectWidget = newWidget as RenderObjectWidget;
-    renderObjectWidget.updateRenderObject(buildContext, _renderObject!);
   }
 
+  /// Applies the current widget to the render object, as Flutter does.
+  ///
+  /// This runs on every update, and when an inherited widget that
+  /// [RenderObjectWidget.createRenderObject] or
+  /// [RenderObjectWidget.updateRenderObject] read changes, so a render
+  /// object that resolves an inherited value such as the theme follows it.
+  /// During mount it does nothing: the render object does not exist yet, and
+  /// [RenderObjectWidget.createRenderObject] configures it.
   @override
   void performRebuild() {
-    // RenderObjectWidgets don't rebuild like other widgets
-    // Their updates happen through updateRenderObject
+    final renderObject = _renderObject;
+    if (renderObject == null) return;
+    (widget as RenderObjectWidget).updateRenderObject(
+      buildContext,
+      renderObject,
+    );
   }
 
   /// Attach the RenderObject to its parent in the render tree
@@ -1023,7 +1037,7 @@ class MultiChildRenderObjectElement extends RenderObjectElement {
 
   @override
   void mount(Element? parent, BuildOwner owner) {
-    _validateUniqueChildKeys(widget);
+    _validateUniqueChildKeys(widget, parent);
     super.mount(parent, owner);
     _reconcileChildren(_buildChildren);
   }
@@ -1031,7 +1045,7 @@ class MultiChildRenderObjectElement extends RenderObjectElement {
   @override
   void update(Widget newWidget) {
     final nextWidget = newWidget as MultiChildRenderObjectWidget;
-    _validateUniqueChildKeys(nextWidget);
+    _validateUniqueChildKeys(nextWidget, parent);
     _validateGlobalKeyPlacements(nextWidget);
     super.update(newWidget);
     _reconcileChildren(_updateChildren);
@@ -1159,17 +1173,50 @@ class MultiChildRenderObjectElement extends RenderObjectElement {
     _syncRenderChildren();
   }
 
-  void _validateUniqueChildKeys(MultiChildRenderObjectWidget candidate) {
-    final keys = <Key>{};
-    for (final child in candidate.children) {
-      final key = child.key;
-      if (key != null && !keys.add(key)) {
-        throw StateError(
-          'Duplicate key $key found in ${candidate.runtimeType}. '
-          'Sibling keys must be unique.',
-        );
+  /// Rejects [candidate] before anything is mounted or updated when two of
+  /// its children share a key.
+  ///
+  /// Keys usually come from application data, such as message or row IDs, so
+  /// the error names the parent widget, the widget that built it, and both
+  /// child positions: enough to find the colliding IDs without a debugger.
+  /// The tree is untouched, so a later build with unique keys succeeds.
+  void _validateUniqueChildKeys(
+    MultiChildRenderObjectWidget candidate,
+    Element? parent,
+  ) {
+    final firstIndex = <Key, int>{};
+    final children = candidate.children;
+    for (var index = 0; index < children.length; index++) {
+      final key = children[index].key;
+      if (key == null) continue;
+      final first = firstIndex[key];
+      if (first == null) {
+        firstIndex[key] = index;
+        continue;
+      }
+      final parentKey = candidate.key;
+      final parentName = parentKey == null
+          ? '${candidate.runtimeType}'
+          : '${candidate.runtimeType}(key: $parentKey)';
+      final builder = _nearestBuilder(parent);
+      throw StateError(
+        'Duplicate key $key at children[$first] and children[$index] of '
+        '$parentName${builder == null ? '' : ', built by $builder'}. '
+        'Sibling keys must be unique: derive each key from an ID that is '
+        'unique among the children. The tree was left unchanged.',
+      );
+    }
+  }
+
+  /// The type of the nearest ancestor widget that builds its children, which
+  /// is where the conflicting list was written.
+  static String? _nearestBuilder(Element? start) {
+    for (var element = start; element != null; element = element.parent) {
+      if (element is StatelessElement || element is StatefulElement) {
+        return '${element.widget.runtimeType}';
       }
     }
+    return null;
   }
 
   void _validateGlobalKeyPlacements(MultiChildRenderObjectWidget candidate) {

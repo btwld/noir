@@ -8,8 +8,14 @@ import '../painting/text_layout.dart';
 import '../painting/text_span.dart';
 import '../rendering/object.dart';
 import '../rendering/paragraph.dart';
+import 'text.dart' show Text, unstyledTextStyle;
+import 'theme.dart';
 
 /// Displays an [InlineSpan] tree.
+///
+/// A span that sets no style takes its parent's, and the root takes the
+/// enclosing [Theme]'s [ThemeData.text] color, or white with no [Theme]
+/// above it, as an unstyled [Text] does.
 class RichText extends RenderObjectWidget {
   /// Creates rich text.
   const RichText({
@@ -49,6 +55,7 @@ class RichText extends RenderObjectWidget {
   @internal
   RenderObject createRenderObject(BuildContext context) => RenderParagraph(
     text: text,
+    style: unstyledTextStyle(context),
     alignment: textAlign,
     maxLines: maxLines,
     softWrap: softWrap,
@@ -64,6 +71,7 @@ class RichText extends RenderObjectWidget {
     renderObject
       ..maxLines = maxLines
       ..text = text
+      ..style = unstyledTextStyle(context)
       ..alignment = textAlign
       ..softWrap = softWrap
       ..overflow = overflow

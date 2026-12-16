@@ -1990,6 +1990,858 @@
           }
         ]
       ]
+    },
+    "components-sheet": {
+      "title": "The components demo in a classic 80 by 24 terminal",
+      "command": "dart run example/components_demo.dart",
+      "entrypoint": "packages/noir/example/components_demo.dart",
+      "width": 80,
+      "height": 24,
+      "interaction": "Press Ctrl+S once to hold the spinner still.",
+      "sourceSha256": "64952ed14145c674701c20f9ce2f1250f3305fa273e6798342887fd8ffb364c1",
+      "visualSha256": "be26ed44bb7f908b89d9a419d105192ade4c8538e8b3c751546a5a36bc5490cd",
+      "lines": [
+        "",
+        "  Components demo  DARK   RUNNING  ·",
+        "  tab focus · space activate · ctrl+q quit · ctrl+t palette · ctrl+s spinner",
+        "",
+        "   Controls  Foundation  Overlays  Data",
+        "",
+        "  ┌─ Controls ───────────────────────────────────────────────────────────────┐",
+        "  │■ soft wrap  ○ verbose  ■ locked                                          │",
+        "  │ Step   Reset                                                             │",
+        "  │███████▎░░░░░░░░░░░░░░░░ 3/10                                             │",
+        "  │                                                                          │",
+        "  └──────────────────────────────────────────────────────────────────────────┘",
+        "",
+        "  ┌─ Badges ─────────────────────────────────────────────────────────────────┐",
+        "  │ NEUTRAL   OK   WARN   FAIL   INFO                                        │",
+        "  └──────────────────────────────────────────────────────────────────────────┘"
+      ],
+      "runs": [
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "Components demo",
+            "bg": "#090a0b",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " ",
+            "bg": "#999999"
+          },
+          {
+            "text": "DARK",
+            "fg": "#051a29",
+            "bg": "#999999",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#999999"
+          },
+          {
+            "text": " ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " ",
+            "bg": "#3399ff"
+          },
+          {
+            "text": "RUNNING",
+            "fg": "#051a29",
+            "bg": "#3399ff",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#3399ff"
+          },
+          {
+            "text": " ·                                            ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  tab",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " focus",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " · ",
+            "fg": "#2e3847",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "space",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " activate",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " · ",
+            "fg": "#2e3847",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "ctrl+q",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " quit",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " · ",
+            "fg": "#2e3847",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "ctrl+t",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " palette",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " · ",
+            "fg": "#2e3847",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "ctrl+s",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " spinner",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "    ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": " Controls ",
+            "bg": "#3366cc"
+          },
+          {
+            "text": " ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "Foundation",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "Overlays",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "Data",
+            "fg": "#999999",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "                                         ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "┌─",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " Controls ",
+            "fg": "#999999",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "───────────────────────────────────────────────────────────────┐",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "■",
+            "fg": "#66d9ff",
+            "bg": "#0f1013",
+            "attrs": 1
+          },
+          {
+            "text": " soft wrap",
+            "bg": "#0f1013",
+            "attrs": 1
+          },
+          {
+            "text": "  ○ verbose  ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "■ locked",
+            "fg": "#999999",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "                                          ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#66d9ff"
+          },
+          {
+            "text": "Step",
+            "fg": "#051a29",
+            "bg": "#66d9ff"
+          },
+          {
+            "text": " ",
+            "bg": "#66d9ff"
+          },
+          {
+            "text": " ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#66d9ff"
+          },
+          {
+            "text": "Reset",
+            "fg": "#051a29",
+            "bg": "#66d9ff"
+          },
+          {
+            "text": " ",
+            "bg": "#66d9ff"
+          },
+          {
+            "text": "                                                            ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "███████▎",
+            "fg": "#66d9ff",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "░░░░░░░░░░░░░░░░",
+            "fg": "#333333",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "3/10",
+            "fg": "#999999",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "                                             ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "                                                                          ",
+            "bg": "#2e3847"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "└──────────────────────────────────────────────────────────────────────────┘",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "┌─",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " Badges ",
+            "fg": "#999999",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "─────────────────────────────────────────────────────────────────┐",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#999999"
+          },
+          {
+            "text": "NEUTRAL",
+            "fg": "#051a29",
+            "bg": "#999999",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#999999"
+          },
+          {
+            "text": " ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#33cc33"
+          },
+          {
+            "text": "OK",
+            "fg": "#051a29",
+            "bg": "#33cc33",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#33cc33"
+          },
+          {
+            "text": " ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#ff9900"
+          },
+          {
+            "text": "WARN",
+            "fg": "#051a29",
+            "bg": "#ff9900",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#ff9900"
+          },
+          {
+            "text": " ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#f24d4d"
+          },
+          {
+            "text": "FAIL",
+            "fg": "#051a29",
+            "bg": "#f24d4d",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#f24d4d"
+          },
+          {
+            "text": " ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": " ",
+            "bg": "#3399ff"
+          },
+          {
+            "text": "INFO",
+            "fg": "#051a29",
+            "bg": "#3399ff",
+            "attrs": 1
+          },
+          {
+            "text": " ",
+            "bg": "#3399ff"
+          },
+          {
+            "text": "                                       ",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "│",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          },
+          {
+            "text": "└──────────────────────────────────────────────────────────────────────────┘",
+            "fg": "#2e3847",
+            "bg": "#0f1013"
+          },
+          {
+            "text": "  ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ],
+        [
+          {
+            "text": "                                                                                ",
+            "bg": "#090a0b"
+          }
+        ]
+      ]
+    },
+    "theme-light": {
+      "title": "The theme demo on the light palette",
+      "command": "dart run example/theme_demo.dart",
+      "entrypoint": "packages/noir/example/theme_demo.dart",
+      "width": 60,
+      "height": 14,
+      "interaction": "Press t once.",
+      "sourceSha256": "66a4f7b047b7269ccb33934c583f210658a8ce72574f32b051c5dfe6032369b8",
+      "visualSha256": "9a290d54afdc65db01633f1033718b4302da9b75f70e2605886972476dabc7e9",
+      "lines": [
+        "",
+        "  Theme demo — light",
+        "  Press t to cycle palettes, q to quit.",
+        "",
+        "  ┌─ surfaceVariant ───────────┐",
+        "  │ accent on accentForeground │",
+        "  │ selected row               │",
+        "  └────────────────────────────┘",
+        "",
+        "  success  warning  danger  info"
+      ],
+      "runs": [
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "Theme demo — light",
+            "fg": "#1c1c21",
+            "bg": "#fafaf7",
+            "attrs": 1
+          },
+          {
+            "text": "                                        ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "Press t to cycle palettes, q to quit.",
+            "fg": "#666670",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "                     ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "┌─",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": " surfaceVariant ",
+            "fg": "#666670",
+            "bg": "#ededeb"
+          },
+          {
+            "text": "───────────┐",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": "                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "│",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": " accent on accentForeground ",
+            "bg": "#0066a6"
+          },
+          {
+            "text": "│",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": "                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "│",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": " selected row ",
+            "fg": "#0d1a33",
+            "bg": "#ccdeff"
+          },
+          {
+            "text": "              ",
+            "bg": "#ededeb"
+          },
+          {
+            "text": "│",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": "                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "└────────────────────────────┘",
+            "fg": "#bdc2cc",
+            "bg": "#ededeb"
+          },
+          {
+            "text": "                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "success",
+            "fg": "#14732e",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "warning",
+            "fg": "#995900",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "danger",
+            "fg": "#bf1a1a",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "  ",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "info",
+            "fg": "#1a59bf",
+            "bg": "#fafaf7"
+          },
+          {
+            "text": "                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ],
+        [
+          {
+            "text": "                                                            ",
+            "bg": "#fafaf7"
+          }
+        ]
+      ]
     }
   }
 }

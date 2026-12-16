@@ -99,6 +99,12 @@ abstract class State<T extends StatefulWidget> {
   void didChangeDependencies() {}
 
   /// Called whenever the widget configuration changes.
+  ///
+  /// When this throws, the update is rejected: [widget] and the element go
+  /// back to [oldWidget], and the subtree is not rebuilt. A state that
+  /// validates the new configuration before it changes anything therefore
+  /// stays exactly as it was, and a later update is compared with the
+  /// configuration it last accepted.
   @mustCallSuper
   void didUpdateWidget(covariant T oldWidget) {}
 
@@ -181,7 +187,11 @@ abstract class State<T extends StatefulWidget> {
   ///
   /// [cleanup] becomes eligible once this state successfully updates its
   /// descendants and the inactive descendants finish unmounting; the framework
-  /// then runs it from [BuildOwner.finalizeTree]. A failed [initState],
+  /// then runs it from [BuildOwner.finalizeTree]. Descendants that a
+  /// `LayoutBuilder` below this state updates during layout count too: the
+  /// cleanup waits for that layout-time build, or for the builder to unmount,
+  /// so a list, table, tree, or autocomplete that fits its rows to its parent
+  /// moves them to the replacement first. A failed [initState],
   /// [didUpdateWidget], or [build] keeps the resource alive until a later
   /// reconciliation succeeds or the element unmounts. Descendant batches run
   /// before ancestor batches, and registration order is preserved inside one
@@ -309,13 +319,19 @@ abstract class State<T extends StatefulWidget> {
     _mounted = true;
   }
 
-  /// Rebinds this state to [newWidget], invoking [didUpdateWidget]. Called
-  /// only by [StatefulElement.update]; not public app API.
+  /// Rebinds this state to [newWidget], invoking [didUpdateWidget], and
+  /// restores the old widget when that throws. Called only by
+  /// [StatefulElement.update]; not public app API.
   @internal
   void updateWidget(T newWidget) {
     final old = _widget!;
     _widget = newWidget;
-    didUpdateWidget(old);
+    try {
+      didUpdateWidget(old);
+    } on Object {
+      _widget = old;
+      rethrow;
+    }
   }
 
   /// Runs [dispose] with the teardown guard engaged, so a [setState] reached

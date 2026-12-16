@@ -1,4 +1,5 @@
 import '../core/input.dart';
+import '../foundation/first_error.dart';
 import '../foundation/text_editing_controller.dart';
 import '../foundation/text_selection.dart';
 import '../framework/widget.dart';
@@ -60,8 +61,19 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
     TextEditingController next, {
     required bool ownsController,
   }) {
+    final previous = _controllerListenerAttached ? _controller : null;
+    final disposePrevious = _ownsController;
+    _subscribe(next, ownsController: ownsController);
+    if (disposePrevious) previous?.dispose();
+  }
+
+  /// Subscribes to [next] before unsubscribing from the current controller,
+  /// and disposes neither, so a caller can still return to the current one.
+  void _subscribe(TextEditingController next, {required bool ownsController}) {
     next.addListener(handleControllerChanged);
-    detachController();
+    if (_controllerListenerAttached) {
+      _controller.removeListener(handleControllerChanged);
+    }
     _controller = next;
     _ownsController = ownsController;
     _controllerListenerAttached = true;
@@ -76,6 +88,33 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
     _ownsController = false;
     if (disposeController) {
       _controller.dispose();
+    }
+  }
+
+  /// Rejects a widget given both a controller and a value, in every build
+  /// mode, before this state changes anything.
+  @override
+  void initState() {
+    _rejectControllerAndValue();
+    super.initState();
+  }
+
+  /// Rejects an updated widget given both a controller and a value, in every
+  /// build mode, before this state changes anything.
+  @override
+  void didUpdateWidget(T oldWidget) {
+    _rejectControllerAndValue();
+    super.didUpdateWidget(oldWidget);
+  }
+
+  void _rejectControllerAndValue() {
+    if (widgetController != null && widgetValue != null) {
+      throw ArgumentError.value(
+        widgetValue,
+        'value',
+        'cannot be given together with a controller; set the controller '
+            'text instead',
+      );
     }
   }
 
@@ -97,13 +136,24 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
   /// Subclasses that override `didUpdateWidget` must call
   /// `syncController(oldWidget.controller, oldWidget.value)` exactly once,
   /// after `syncFocusNode`.
+  ///
+  /// A replacement controller is adopted as one step with the selection
+  /// repair that follows it. When that repair fails, as when the
+  /// replacement's own listener breaks the repaired selection, the update is
+  /// rejected and this state returns to its previous controller, which it
+  /// disposes only once a replacement is accepted.
   void syncController(
     TextEditingController? oldWidgetController,
     String? oldWidgetValue,
   ) {
+    final previous = _controller;
+    final previouslyOwned = _ownsController;
     var controllerChanged = false;
-    if (!identical(widgetController, oldWidgetController)) {
-      attachController(
+    // The held controller, rather than the previous widget's, decides the
+    // swap, so an editor a rejected update left on another controller still
+    // returns to the one its widget names.
+    if (!identical(widgetController, previouslyOwned ? null : previous)) {
+      _subscribe(
         _createWidgetController(),
         ownsController: widgetController == null,
       );
@@ -114,7 +164,24 @@ mixin TextEditingOwnerStateMixin<T extends StatefulWidget>
         widgetValue != controller.text) {
       controller.text = widgetValue!;
     }
-    reconcileControllerUpdate(controllerChanged: controllerChanged);
+    try {
+      reconcileControllerUpdate(controllerChanged: controllerChanged);
+    } on Object catch (error, stackTrace) {
+      // The repair's failure is the one reported, even when the previous
+      // controller cannot be listened to again because its caller disposed
+      // it. The editor then stays on the replacement, which the next update
+      // releases, and disposes it only when it owns it and has returned.
+      rethrowAfterCleanup(error, stackTrace, [
+        if (controllerChanged)
+          () {
+            final rejected = _controller;
+            final rejectedOwned = _ownsController;
+            _subscribe(previous, ownsController: previouslyOwned);
+            if (rejectedOwned) rejected.dispose();
+          },
+      ]);
+    }
+    if (controllerChanged && previouslyOwned) previous.dispose();
   }
 
   TextEditingController _createWidgetController() =>

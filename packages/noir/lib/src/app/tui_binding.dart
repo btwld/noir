@@ -36,6 +36,7 @@ TuiBinding createTuiBindingForTesting({
   TerminalInputDriverFactory? inputDriverFactory,
   void Function(int exitCode)? exitProcess,
   void Function(int exitCode)? onExitRequested,
+  void Function(Renderer renderer)? renderFrame,
 }) => TuiBinding._(
   width: width,
   height: height,
@@ -47,6 +48,7 @@ TuiBinding createTuiBindingForTesting({
   inputDriverFactory: inputDriverFactory,
   exitProcess: exitProcess,
   onExitRequested: onExitRequested,
+  renderFrame: renderFrame,
 );
 
 /// Runs [app] through a [TuiBinding] with injectable terminal seams for tests.
@@ -102,14 +104,37 @@ TuiBinding createInlineTuiBinding({
   required Renderer renderer,
   required void Function() beginFrame,
   required void Function(Buffer? painted) endFrame,
+  int height = 1,
 }) => TuiBinding._(
   width: width,
-  height: 1,
+  height: height,
   headless: true,
   renderer: renderer,
   beginFrame: beginFrame,
   endFrame: endFrame,
   clearColor: Color.transparent,
+);
+
+/// Builds the headless binding drive mode paints through.
+///
+/// [endFrame] runs last in every completed frame, in place of a native
+/// render, exactly as it does for [createInlineTuiBinding]. The borrowed
+/// [renderer] therefore never serializes a frame, and its non-terminal sink,
+/// which keeps every byte until the renderer is destroyed, stays empty however
+/// long a driven app runs. A painted frame stays in [Renderer.nextBuffer]
+/// until the next frame that paints clears it, so that is where it is read.
+@internal
+TuiBinding createDriveTuiBinding({
+  required int width,
+  required int height,
+  required Renderer renderer,
+  required void Function(Buffer? painted) endFrame,
+}) => TuiBinding._(
+  width: width,
+  height: height,
+  headless: true,
+  renderer: renderer,
+  endFrame: endFrame,
 );
 
 /// Owns the app lifecycle graph for an OpenTUI widget tree.
@@ -153,9 +178,11 @@ final class TuiBinding {
     void Function(int exitCode)? onExitRequested,
     void Function()? beginFrame,
     void Function(Buffer? painted)? endFrame,
+    void Function(Renderer renderer)? renderFrame,
     Color clearColor = Color.black,
   }) : _beginFrame = beginFrame,
        _endFrame = endFrame,
+       _renderFrame = renderFrame ?? _renderToTerminal,
        _clearColor = clearColor {
     SchedulerBinding? scheduler;
     BuildOwner? owner;
@@ -177,6 +204,7 @@ final class TuiBinding {
       _scheduler.setFrameCallback(_drawFrame);
       _owner.setFrameCallback(_scheduler.scheduleFrame);
       _inputDispatcher.setEventDispatch(_scheduler.scheduleFrame);
+      _inputDispatcher.setHandlerFailure(_stopAfterInputFailure);
 
       session = TerminalSession(
         width: width,
@@ -201,31 +229,23 @@ final class TuiBinding {
         owner.setRenderer(sessionRenderer);
       }
     } on Object catch (error, stackTrace) {
-      void rollback(void Function() action) {
-        try {
-          action();
-        } on Object {
-          // The construction failure remains primary after rollback.
-        }
-      }
-
-      if (scheduler != null) {
-        rollback(scheduler.dispose);
-      }
-      if (owner != null && renderView != null) {
-        rollback(() => owner!.clearRootRenderObject(renderView!));
-      }
-      if (inputDispatcher != null) {
-        rollback(() => inputDispatcher!.setEventDispatch(null));
-      }
-      if (owner != null) {
-        rollback(owner.clearRenderer);
-        rollback(owner.dispose);
-      }
-      if (session != null) {
-        rollback(session.close);
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      final builtScheduler = scheduler;
+      final builtOwner = owner;
+      final builtRenderView = renderView;
+      final builtDispatcher = inputDispatcher;
+      final builtSession = session;
+      rethrowAfterCleanup(error, stackTrace, [
+        ?builtScheduler?.dispose,
+        if (builtOwner != null && builtRenderView != null)
+          () => builtOwner.clearRootRenderObject(builtRenderView),
+        if (builtDispatcher != null)
+          () => builtDispatcher
+            ..setEventDispatch(null)
+            ..setHandlerFailure(null),
+        ?builtOwner?.clearRenderer,
+        ?builtOwner?.dispose,
+        ?builtSession?.close,
+      ]);
     }
   }
 
@@ -237,10 +257,12 @@ final class TuiBinding {
   late final RenderView _renderView;
   final void Function()? _beginFrame;
   final void Function(Buffer? painted)? _endFrame;
+  final void Function(Renderer renderer) _renderFrame;
   final Color _clearColor;
   Element? _root;
   int _frameCount = 0;
   bool _walkingTree = false;
+  bool _mounting = false;
   bool _disposing = false;
   bool _disposed = false;
 
@@ -256,16 +278,21 @@ final class TuiBinding {
   /// The [BuildOwner] driving widget build/layout/paint for this binding.
   BuildOwner get buildOwner => _owner;
 
-  /// Whether a frame is building, laying out, or painting the tree right now.
+  /// Whether the tree is being mounted, or a frame is building, laying out,
+  /// or painting it, right now.
   ///
-  /// The tree cannot be resized or torn down under that walk, so a host
-  /// refuses the calls that would do either while this is true. It is false
-  /// in the rest of a frame: while tickers run, and at its two ends.
-  /// [BuildOwner.isBuilding] is not the same question. It does not cover the
-  /// layout or the paint of a render object, and it does cover the first
-  /// mount, which is not part of any frame.
+  /// The tree cannot be resized or torn down under that walk, so this binding
+  /// and its hosts refuse the calls that would do either while this is true.
+  /// It is false in the rest of a frame: while tickers run, and at its two
+  /// ends. It is true as well while a host walks the tree itself through
+  /// [buildOwner], outside a frame: in [BuildOwner.buildScope], or in a
+  /// layout or paint flush of its pipeline owner.
   @internal
-  bool get isWalkingTree => _walkingTree;
+  bool get isWalkingTree =>
+      _walkingTree ||
+      _mounting ||
+      _owner.isBuilding ||
+      _owner.pipelineOwner.isFlushing;
 
   /// Mount [app] as this binding's root widget and schedule the first frame.
   void runApp(Widget app) {
@@ -279,17 +306,17 @@ final class TuiBinding {
     try {
       final root = app.createElement();
       _root = root;
-      root.mount(null, _owner);
+      _mounting = true;
+      try {
+        root.mount(null, _owner);
+      } finally {
+        _mounting = false;
+      }
       _owner.finalizeTree();
       WidgetInspectorService.instance.registerRoot(root);
       _scheduler.scheduleFrame();
     } on Object catch (error, stackTrace) {
-      try {
-        dispose();
-      } on Object {
-        // The mount failure remains primary after rollback is attempted.
-      }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrowAfterCleanup(error, stackTrace, [dispose]);
     }
   }
 
@@ -313,10 +340,56 @@ final class TuiBinding {
     _session.disableKittyKeyboard();
   }
 
+  static void _renderToTerminal(Renderer renderer) =>
+      renderer.render(force: true);
+
+  /// Runs one frame and decides what a failure that escapes it costs.
+  ///
+  /// The error always propagates unchanged, with its original stack trace.
+  /// Before it does, the binding stops for good — disposing the tree and
+  /// restoring the terminal as far as it can — in two cases:
+  ///
+  /// - Presenting the frame through the binding's renderer failed. Output
+  ///   is broken, so keeping the tree alive would only fail again on the
+  ///   next frame.
+  /// - The session set up the terminal with a renderer it owns, and no zone
+  ///   will catch the error. An uncaught error ends the isolate, and a
+  ///   process that ends in raw mode on the alternate screen leaves the
+  ///   user's shell unusable.
+  ///
+  /// Otherwise the binding keeps running: a guarded zone, a headless or
+  /// borrowed-renderer host, or an inline host may recover, and the build
+  /// owner has kept the work the failed frame never reached. A host that
+  /// presents frames through its end-of-frame callback owns that failure,
+  /// and the frame it did not present stays pending for the next one.
   void _drawFrame(Duration timestamp) {
     final root = _root;
     if (root == null) return;
+    var presenting = false;
+    try {
+      _runFrame(timestamp, () => presenting = true);
+    } on Object {
+      if (presenting || _failureEndsProcess) {
+        _stopAfterFailure();
+      }
+      rethrow;
+    }
+  }
 
+  /// Whether an error escaping now ends the process with a terminal this
+  /// session set up: no zone will catch it, and the session owns the
+  /// renderer that changed the terminal's modes.
+  bool get _failureEndsProcess =>
+      _session.ownsTerminal && Zone.current.inSameErrorZone(Zone.root);
+
+  /// Ends the binding before an input handler failure escapes, when that
+  /// failure would end the process with the terminal still set up. Any other
+  /// host keeps running so it can recover, like after a failed frame.
+  void _stopAfterInputFailure() {
+    if (_failureEndsProcess) _stopAfterFailure();
+  }
+
+  void _runFrame(Duration timestamp, void Function() willPresent) {
     // Nothing of this frame is in flight yet, so the host may resize this
     // binding here, or dispose it.
     _beginFrame?.call();
@@ -344,12 +417,37 @@ final class TuiBinding {
     // renderer after it, so the host may resize or dispose both from here.
     final endFrame = _endFrame;
     if (endFrame != null) {
-      endFrame(painted);
-    } else if (painted != null) {
-      renderer?.render(force: true);
+      try {
+        endFrame(painted);
+      } on Object {
+        // The host still shows the frame before this one, so the next frame
+        // paints this one again, as after a paint that throws.
+        if (painted != null) {
+          _owner.pipelineOwner.keepPaintPending(_renderView);
+        }
+        rethrow;
+      }
+    } else if (painted != null && renderer != null) {
+      willPresent();
+      _renderFrame(renderer);
     }
     if (painted != null) {
       _frameCount++;
+    }
+  }
+
+  /// Ends the binding after a frame failure, without replacing that error.
+  void _stopAfterFailure() {
+    if (_disposed || _disposing) return;
+    if (_walkingTree) {
+      // A frame flushed from inside another one's walk: the outer walk still
+      // uses the tree, so leave the decision to the outer frame.
+      return;
+    }
+    try {
+      dispose();
+    } on Object {
+      // Restoration is best effort; the frame failure stays primary.
     }
   }
 
@@ -401,6 +499,22 @@ final class TuiBinding {
     return painted ? buf : null;
   }
 
+  /// Throws a [StateError] naming [method] while [isWalkingTree] is true.
+  ///
+  /// Hosts call this before they change anything, so a refused call leaves
+  /// the app exactly as it was.
+  @internal
+  void checkNotWalkingTree(String method) {
+    if (isWalkingTree) {
+      throw StateError(
+        '$method cannot be called while the tree is being mounted, built, '
+        'laid out, or painted, which includes build and the State lifecycle '
+        'methods. Call it from an event handler, a timer, or an animation '
+        'callback instead.',
+      );
+    }
+  }
+
   /// Flush one frame synchronously in integration tests.
   @visibleForTesting
   void debugFlushFrame([Duration timestamp = Duration.zero]) {
@@ -411,7 +525,10 @@ final class TuiBinding {
   @visibleForTesting
   bool get debugHasScheduledFrame => _scheduler.hasScheduledFrame;
 
-  /// Frames this binding has painted and rendered since construction.
+  /// Frames this binding has painted and presented since construction.
+  ///
+  /// A frame is presented by a native render, or by the host's end-of-frame
+  /// callback when the binding was built with one.
   ///
   /// Deliberate: a headless renderer paints without any observable side
   /// effect, so drive mode and integration tests need a repaint signal that
@@ -420,10 +537,18 @@ final class TuiBinding {
   int get debugFrameCount => _frameCount;
 
   /// Dispose this binding and every owned lifecycle object.
+  ///
+  /// Safe from an event handler, a timer, or a ticker or animation callback,
+  /// including one running inside a frame. Throws [StateError] before
+  /// anything is torn down when called while the tree is being mounted,
+  /// built, laid out, or painted, which includes `build` and the `State`
+  /// lifecycle methods a rebuild runs: the tree cannot be torn down under the
+  /// walk that is using it. The binding then keeps running.
   void dispose() {
     if (_disposed || _disposing) {
       return;
     }
+    checkNotWalkingTree('TuiBinding.dispose()');
     _disposing = true;
     final failures = FirstErrorRecorder();
     final root = _root;
@@ -436,7 +561,11 @@ final class TuiBinding {
         failures.attempt(root.unmount);
       }
       failures.attempt(() => _owner.clearRootRenderObject(_renderView));
-      failures.attempt(() => _inputDispatcher.setEventDispatch(null));
+      failures.attempt(
+        () => _inputDispatcher
+          ..setEventDispatch(null)
+          ..setHandlerFailure(null),
+      );
       failures.attempt(_owner.clearRenderer);
       failures.attempt(_owner.dispose);
       failures.attempt(_session.close);
@@ -450,10 +579,14 @@ final class TuiBinding {
   }
 
   /// Resize the renderer and schedule a frame if dimensions changed.
+  ///
+  /// Throws [StateError] before anything changes when called while the tree
+  /// is being mounted, built, laid out, or painted.
   void handleResize(int width, int height) {
     if (_disposed || _disposing) {
       return;
     }
+    checkNotWalkingTree('TuiBinding.handleResize()');
     if (_session.resize(width, height)) {
       // The renderer dropped its frame along with the old size. A second
       // resize can restore the size the tree was last laid out at before any

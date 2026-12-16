@@ -34,10 +34,14 @@ Future<void> main(List<String> arguments) async {
   );
   final events = ReceivePort();
   try {
-    await Isolate.spawn(_scan, (
-      events: events.sendPort,
-      stepDuration: stepDuration,
-    ));
+    // The worker reports its own errors and its exit on the same port, so a
+    // scan that dies part way through ends the report instead of hanging it.
+    await Isolate.spawn(
+      _scan,
+      (events: events.sendPort, stepDuration: stepDuration),
+      onError: events.sendPort,
+      onExit: events.sendPort,
+    );
     ScanProgress? progress;
     Future<void>? done;
     try {
@@ -58,26 +62,57 @@ Future<void> main(List<String> arguments) async {
       progressDone: done,
       output: stdout,
     );
+  } on Object catch (error) {
+    // The report on stdout stays empty, and the exit code says why.
+    exitCode = 1;
+    try {
+      stderr.writeln('Scan failed: $error');
+    } on Object {
+      // The exit code alone reports the failure.
+    }
   } finally {
     events.close();
   }
 }
 
+/// Sent by the worker once every step has run. Anything else that ends the
+/// scan — an error, an exit, or a closed stream — is a failure.
+const String scanFinished = 'finished';
+
 /// Follows the scan to completion and writes its result to [output].
+///
+/// [events] carries the index of each step as it starts, in order, then
+/// [scanFinished]. A worker error arrives as the `[message, stack]` pair an
+/// isolate's error port sends and is rethrown as a [RemoteError]; `null` is
+/// the worker's exit. The success line is written only after every step has
+/// started in order and the worker has said it finished. Otherwise this
+/// throws and writes nothing to [output].
+///
+/// Progress is optional: a reporter that fails is stopped, and the result or
+/// the scan's own error is unchanged.
 Future<void> reportScan(
   Stream<Object?> events, {
   required ScanProgress? progress,
   required StringSink output,
   Future<void>? progressDone,
 }) async {
+  var reporter = progress;
   void stopProgress() {
-    final active = progress;
-    progress = null;
+    final active = reporter;
+    reporter = null;
     try {
       active?.close();
     } on Object {
       // Reporting is optional. Preserve the scan result or its original error.
     }
+  }
+
+  /// Runs one reporter step. The live row also writes from timers, so guard
+  /// the whole zone: only the reporter is stopped by its failures.
+  void report(void Function(ScanProgress active) step) {
+    final active = reporter;
+    if (active == null) return;
+    runZonedGuarded(() => step(active), (_, _) => stopProgress());
   }
 
   // An IOSink can fail after write() returns. Never wait for stderr to close.
@@ -91,26 +126,44 @@ Future<void> reportScan(
   }
 
   final watch = Stopwatch();
-  int? running;
+  var started = 0;
+  var finished = false;
   try {
     await for (final event in events) {
-      final active = progress;
-      if (active != null) {
-        // The live row also writes from timers. Guard only the reporter so
-        // errors from the event stream and primary output still reach main.
-        runZonedGuarded(() {
-          final previous = running;
-          if (previous != null) active.finished(previous, watch.elapsed);
-          if (event is int) {
-            running = event;
-            watch
-              ..reset()
-              ..start();
-            active.started(event);
-          }
-        }, (_, _) => stopProgress());
+      if (event is int) {
+        if (event != started) {
+          throw StateError(
+            'The scan reported step ${event + 1} before step ${started + 1}.',
+          );
+        }
+        final previous = started - 1;
+        final took = watch.elapsed;
+        report((active) {
+          if (previous >= 0) active.finished(previous, took);
+          active.started(event);
+        });
+        started++;
+        watch
+          ..reset()
+          ..start();
+        continue;
       }
-      if (event is! int) break;
+      if (event == scanFinished && started == scanSteps.length) {
+        final took = watch.elapsed;
+        report((active) => active.finished(started - 1, took));
+        finished = true;
+        break;
+      }
+      if (event case [final String message, final String stack]) {
+        throw RemoteError(message, stack);
+      }
+      // The worker exited, or finished early.
+      break;
+    }
+    if (!finished) {
+      throw StateError(
+        'The scan stopped after $started of ${scanSteps.length} steps.',
+      );
     }
   } finally {
     stopProgress();
@@ -125,7 +178,7 @@ Future<void> _scan(({SendPort events, Duration stepDuration}) job) async {
     job.events.send(index);
     await Future<void>.delayed(job.stepDuration);
   }
-  job.events.send(null);
+  job.events.send(scanFinished);
 }
 
 /// Where the scan reports each step.

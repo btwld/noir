@@ -17,6 +17,11 @@ the app's production ANSI parser, and locator clicks resolve through the
 production render tree's hit testing — so a driven interaction takes the path
 a real terminal would.
 
+The app's stdin is a pipe the driver holds open and never writes to. If the
+driving process ends without quitting the app, the pipe closes and the app
+shuts itself down. An app started with `NOIR_DRIVE=1` by anything else never
+reads its stdin.
+
 ## Install
 
 ```sh
@@ -110,9 +115,18 @@ sends. When one runs out the driver stops polling and ignores a late reply; it
 does not cancel the request it gave up on. A timeout stays distinguishable: a
 settle returns `false`, the waits throw `StateError` naming the last frame or
 tree they saw (or that none arrived), and a service error propagates as
-itself. The first probe always goes out, so a zero timeout accepts only a
-response that is already available. Launching, the input request itself, and
-`quit` are not covered by these budgets.
+itself. A response without the shape its method promises throws
+`FormatException` naming the method, and an error thrown by a callback passed
+to a wait ends that wait as itself. Budgets run on a monotonic clock. The first
+probe always goes out, so a zero timeout accepts only a response that is
+already available.
+
+Launching, the input request itself, and shutdown have budgets of their own,
+and each throws `TimeoutException` when it runs out. The `timeout` of `launch`
+bounds starting the app, connecting, and its first frame. `requestTimeout`
+bounds each later service request, an input request included. `quit`, `kill`,
+and `waitForExit` each take a `timeout` that bounds the exit and the release
+of the connection and temporary files; when it runs out the app is killed.
 
 ## From the command line
 

@@ -28,11 +28,12 @@ void main() {
     expect(owner, contains('HitTestResult? hitTestAt(Offset position)'));
     expect(renderObject, contains('visitedRenderObjects'));
     expect(renderBox, contains('result.recordVisit(this)'));
-    expect(driver, contains('_binding.buildOwner.hitTestAt'));
+    expect(driver, contains('.buildOwner.hitTestAt('));
     expect(driver, contains('for (final target in targets)'));
     expect(driver, contains('result.visitedRenderObjects'));
-    expect(driver, contains('_hasHitTargetAncestor'));
     expect(driver, isNot(contains('applyPaintTransform')));
+    // Which visited nodes share a hit target's cell is behavior, held by the
+    // tree hit-point tests in test/app/driver_test.dart.
   });
 
   test('old region manager contract is deleted', () {
@@ -92,12 +93,11 @@ void main() {
       "import '../framework/element.dart'",
       'RenderObjectElement',
       'visitChildren',
-      '_findLeafRenderObject',
-      '_absoluteY',
       'context.element',
     ]) {
       expect(source, isNot(contains(forbidden)), reason: forbidden);
     }
+    // test/widgets/select_viewport_test.dart clicks an offset Select.
     expect(source, contains('event.localPosition'));
   });
 }

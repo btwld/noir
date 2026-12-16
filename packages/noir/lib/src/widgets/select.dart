@@ -7,6 +7,7 @@ import '../core/color.dart';
 import '../core/grapheme_metrics.dart';
 import '../core/input.dart';
 import '../core/mouse_cursor.dart';
+import '../core/terminal_style.dart';
 import '../framework/actions.dart';
 import '../framework/build_context.dart';
 import '../framework/focus_manager.dart';
@@ -82,7 +83,13 @@ class Select<T> extends StatefulWidget {
   /// Maximum number of visible option rows.
   final int height;
 
-  /// Whether to render scroll-direction arrows in the last column when the list overflows.
+  /// Whether to render scroll-direction arrows in the last column when the
+  /// list overflows.
+  ///
+  /// The up arrow sits on the first visible row and the down arrow on the
+  /// last. A one-row window shows the down arrow while options follow and
+  /// the up arrow otherwise. A one-column list keeps its option text and
+  /// paints no arrow.
   final bool showScrollIndicator;
 
   /// Foreground color of unselected option text. Falls back to
@@ -98,7 +105,8 @@ class Select<T> extends StatefulWidget {
   /// Fill color behind the highlighted row while the list has focus. Falls
   /// back to [ThemeData.selectedBackground]. An unfocused [Select] mutes its
   /// highlight to [ThemeData.surfaceVariant], so with several selectors on
-  /// screen the accent fill marks the one that owns the keyboard.
+  /// screen the accent fill marks the one that owns the keyboard. The
+  /// highlighted row is also bold, so it reads without color.
   final Color? selectedBackgroundColor;
 
   /// Foreground color of text on the highlighted row. Falls back to
@@ -163,7 +171,7 @@ class _SelectState<T> extends State<Select<T>>
   @override
   void didUpdateWidget(Select<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     _viewport.contentExtent = widget.options.length;
     // Don't fight ourselves: if the host hasn't laid us out yet, default to
     // the constructor hint. The render object reports the actual viewport
@@ -648,7 +656,10 @@ class RenderSelect<T> extends RenderBox
     // back fewer rows. Painting and the arrows must describe the same window,
     // otherwise a constrained list scrolls with no indication that it did.
     final paintedRows = math.min(height, _visibleRows);
-    final showsScrollIndicator = _showsScrollIndicator(paintedRows);
+    // A one-column box has no cell to spare: the option text is the content
+    // and the arrow only annotates it, so the gutter yields.
+    final showsScrollIndicator =
+        _showsScrollIndicator(paintedRows) && width > 1;
     final usableWidth = showsScrollIndicator ? width - 1 : width;
     for (var row = 0; row < paintedRows; row++) {
       final index = _effectiveScrollOffset + row;
@@ -657,6 +668,8 @@ class RenderSelect<T> extends RenderBox
       final isHighlighted = index == _highlighted;
       final fg = isHighlighted ? _selectedTextColor : _color;
       final bg = isHighlighted ? _selectedBackgroundColor : rowBg;
+      // Bold as well as the fill, so the highlight reads without color.
+      final attributes = isHighlighted ? Attr.bold : 0;
 
       if (isHighlighted) {
         canvas.fillRect(
@@ -677,12 +690,19 @@ class RenderSelect<T> extends RenderBox
           Offset(originX + col, originY + row),
           fg,
           background: bg,
+          attributes: attributes,
         );
         col += cw;
       }
 
       if (opt.description != null && col < usableWidth) {
-        canvas.setCell(Offset(originX + col, originY + row), ' ', fg, bg, 0);
+        canvas.setCell(
+          Offset(originX + col, originY + row),
+          ' ',
+          fg,
+          bg,
+          attributes,
+        );
         col++;
         final descColor = isHighlighted
             ? _selectedTextColor
@@ -695,6 +715,7 @@ class RenderSelect<T> extends RenderBox
             Offset(originX + col, originY + row),
             descColor,
             background: bg,
+            attributes: attributes,
           );
           col += cw;
         }
@@ -713,21 +734,19 @@ class RenderSelect<T> extends RenderBox
     // that is broken anyway, at the price of three widgets changing shape.
     if (showsScrollIndicator) {
       final indCol = originX + width - 1;
-      canvas.setCell(
-        Offset(indCol, originY),
-        _effectiveScrollOffset > 0 ? Icons.triangleUp : ' ',
-        _color,
-        rowBg,
-        0,
-      );
-      final lastVisible = _effectiveScrollOffset + paintedRows;
-      canvas.setCell(
-        Offset(indCol, originY + paintedRows - 1),
-        lastVisible < _options.length ? Icons.triangleDown : ' ',
-        _color,
-        rowBg,
-        0,
-      );
+      final lastRow = paintedRows - 1;
+      final hasAbove = _effectiveScrollOffset > 0;
+      final hasBelow = _effectiveScrollOffset + paintedRows < _options.length;
+      // Each gutter cell is written once. A one-row window has a single cell
+      // for both arrows, and the bottom row wins, as in ListView.
+      for (final row in {0, lastRow}) {
+        final glyph = row == lastRow && hasBelow
+            ? Icons.triangleDown
+            : row == 0 && hasAbove
+            ? Icons.triangleUp
+            : ' ';
+        canvas.setCell(Offset(indCol, originY + row), glyph, _color, rowBg, 0);
+      }
     }
   }
 }

@@ -1,7 +1,6 @@
                                                                                 
   Components demo  DARK   RUNNING  ⠋                                            
-  Tab move · Space/Enter activate · Ctrl+T palette · Ctrl+S spinner · Ctrl+Q    
-  quit                                                                          
+  tab focus · space activate · ctrl+q quit · ctrl+t palette · ctrl+s spinner    
                                                                                 
    Controls  Foundation  Overlays  Data                                         
                                                                                 
@@ -10,12 +9,13 @@
   │noir                                │ │  ›   noir.dart / selected         │  
   │noir_cli                            │ │  ▸ archive / collapsed            │  
   │loading                             │ │                                   │  
-  │ Loading…                           │ │                                   │  
-  │empty                               │ │                                   │  
-  │ No options.                        │ │                                   │  
-  │error                               │ │                                   │  
-  │ Options unavailable.               │ │                                   │  
-  └────────────────────────────────────┘ └───────────────────────────────────┘  
+  │ Loading…                           │ └───────────────────────────────────┘  
+  │empty                               │                                        
+  │ No options.                        │                                        
+  │error                               │                                        
+  │ Options unavailable.               │                                        
+  └────────────────────────────────────┘                                        
+                                                                                
                                                                                 
                                                                                 
                                                                                 

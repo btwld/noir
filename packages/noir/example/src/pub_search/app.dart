@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'package:noir/noir.dart';
 
 import '../shared/demo_scaffold.dart';
+import '../shared/error_notice.dart';
 import 'catalog.dart';
 import 'models.dart';
 import 'package_detail.dart';
@@ -985,13 +986,12 @@ class _PubSearchAppState extends State<PubSearchApp> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Search unavailable', style: TextStyle(color: theme.danger)),
-        Text(_searchError ?? 'Unknown error'),
-        Text(
-          _searchFocus.hasFocus
+        ErrorNotice(
+          'Search unavailable',
+          detail: _searchError ?? 'Unknown error',
+          hint: _searchFocus.hasFocus
               ? 'Edit the query or press Enter to retry.'
               : 'Go to the query to edit or retry.',
-          style: TextStyle(color: theme.textMuted),
         ),
         if (previous != null && previous.packages.isNotEmpty) ...[
           const SizedBox(height: 1),
@@ -1068,7 +1068,6 @@ class _PubSearchAppState extends State<PubSearchApp> {
   }
 
   Widget _buildDetailView(BuildContext context) {
-    final theme = Theme.of(context);
     if (_detailState == PubLoadState.ready) {
       return PubPackageDetail(
         package: _package!,
@@ -1096,8 +1095,10 @@ class _PubSearchAppState extends State<PubSearchApp> {
           ),
         ]),
         PubLoadState.error => _buildDetailStatus([
-          Text('Package unavailable', style: TextStyle(color: theme.danger)),
-          Text(_detailError ?? 'Unknown error'),
+          ErrorNotice(
+            'Package unavailable',
+            detail: _detailError ?? 'Unknown error',
+          ),
         ]),
         // Unreachable: detail view is only entered through _loadPackage, which
         // sets loading, ready, or error. Dart still requires exhaustiveness.

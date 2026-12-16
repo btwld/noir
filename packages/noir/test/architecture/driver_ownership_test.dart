@@ -12,12 +12,36 @@ void main() {
     expect(source, isNot(contains('dispatchMouse(')));
     expect(source, isNot(contains('dispatchPaste(')));
     expect(source, isNot(contains('ext.noir.driver.query')));
-    expect(source, isNot(contains('_queryMethod')));
     expect(
-      'developer.registerExtension('.allMatches(source),
+      RegExp(r"'ext\.noir\.driver\.\w+'").allMatches(source),
       hasLength(7),
       reason: 'the driver must retain exactly its seven existing RPC methods',
     );
+    expect(
+      'developer.registerExtension'.allMatches(source),
+      hasLength(1),
+      reason: 'every method registers through the one transactional path',
+    );
+  });
+
+  test('drive-mode waits measure time on a monotonic clock', () {
+    // A wall clock can jump while a wait runs, ending it early or stretching
+    // it far past its timeout. Deadlines use a Stopwatch instead.
+    final sources = <String>[
+      'lib/src/app/driver.dart',
+      '../noir_driver/bin/drive.dart',
+      for (final file in Directory(
+        '../noir_driver/lib',
+      ).listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart')) file.path,
+    ];
+    for (final path in sources) {
+      expect(
+        File(path).readAsStringSync(),
+        isNot(contains('DateTime.now')),
+        reason: path,
+      );
+    }
   });
 
   test('driver text extraction stays private and widget APIs stay clean', () {
@@ -30,7 +54,14 @@ void main() {
       File('lib/src/framework/driver_diagnostics.dart').existsSync(),
       isFalse,
     );
-    expect(driver, contains('String? _driverTextForWidget(Widget widget)'));
+    expect(
+      RegExp(
+        r'^String\? _\w+\(Widget \w+\)',
+        multiLine: true,
+      ).allMatches(driver),
+      hasLength(1),
+      reason: 'driver text extraction is one library-private function',
+    );
     expect(driver, contains('Text(:final data, :final textSpan)'));
     expect(driver, contains('RichText(:final text)'));
     for (final source in <String>[widget, text, richText]) {

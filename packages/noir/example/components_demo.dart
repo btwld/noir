@@ -232,9 +232,13 @@ class _ComponentSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DemoScaffold(
     title: 'Components demo',
-    hint:
-        'Tab move · Space/Enter activate · Ctrl+T palette · Ctrl+S spinner · '
-        'Ctrl+Q quit',
+    shortcuts: const [
+      (key: 'tab', action: 'focus'),
+      (key: 'space', action: 'activate'),
+      (key: 'ctrl+q', action: 'quit'),
+      (key: 'ctrl+t', action: 'palette'),
+      (key: 'ctrl+s', action: 'spinner'),
+    ],
     titleTrailing: [
       Badge(label: paletteLabel),
       Badge(label: statusLabel, variant: statusVariant),
@@ -519,7 +523,8 @@ class _DataComponentsSpecimenState extends State<_DataComponentsSpecimen> {
           child: TreeView<String>(
             key: const ValueKey<String>('component-tree'),
             controller: _tree,
-            height: 9,
+            // A viewport as tall as the tree with every branch expanded.
+            height: 4,
             itemBuilder: (context, node, selected) {
               final theme = Theme.of(context);
               return Text(

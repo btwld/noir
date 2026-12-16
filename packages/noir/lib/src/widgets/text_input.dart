@@ -126,7 +126,7 @@ class _TextInputState extends State<TextInput>
   void didUpdateWidget(TextInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     _validateObscuringCharacter(widget.obscuringCharacter);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     syncController(oldWidget.controller, oldWidget.value);
   }
 
@@ -390,8 +390,10 @@ class RenderTextInput extends RenderBox {
     }
 
     // Determine the on-screen sequence of clusters. For password input each
-    // user grapheme becomes a single obscuring character (typically 1 cell).
-    final visibleClusters = _obscureText && !isEmpty
+    // user grapheme becomes a single one-cell obscuring character. The
+    // placeholder is never masked, so it keeps its real cell widths.
+    final masked = _obscureText && !isEmpty;
+    final visibleClusters = masked
         ? List<String>.filled(displayRaw.characters.length, _obscuringCharacter)
         : displayRaw.characters.toList();
 
@@ -405,12 +407,13 @@ class RenderTextInput extends RenderBox {
       visibleClusters,
       cursorCluster,
       width,
+      masked: masked,
     );
 
     var paintedCol = 0;
     for (var i = skipClusters; i < visibleClusters.length; i++) {
       final cluster = visibleClusters[i];
-      final cw = _obscureText ? 1 : terminalCellWidth(cluster);
+      final cw = _clusterCells(cluster, masked: masked);
       if (paintedCol + cw > width) break;
       // drawText encodes the whole cluster; setCell keeps only its first
       // scalar, which truncates a ZWJ sequence.
@@ -431,16 +434,23 @@ class RenderTextInput extends RenderBox {
         i < cursorCluster && i < visibleClusters.length;
         i++
       ) {
-        cursorCol += _obscureText ? 1 : terminalCellWidth(visibleClusters[i]);
+        cursorCol += _clusterCells(visibleClusters[i], masked: masked);
       }
       final cursorX = targetX + cursorCol;
-      _cursorController.showCursor(
-        this,
-        cursorX,
-        targetY,
-        style: _cursorStyle,
-        color: _cursorColor,
-      );
+      // A caret clipped away, as when an overflowing parent cuts this field
+      // off, or placed outside the frame would show on a cell the field
+      // never painted.
+      if (paintingContextShowsCell(context, Offset(cursorX, targetY))) {
+        _cursorController.showCursor(
+          this,
+          cursorX,
+          targetY,
+          style: _cursorStyle,
+          color: _cursorColor,
+        );
+      } else {
+        _cursorController.hideCursorFor(this);
+      }
     } else {
       _cursorController.hideCursorFor(this);
     }
@@ -452,14 +462,15 @@ class RenderTextInput extends RenderBox {
   int _computeHorizontalScroll(
     List<String> clusters,
     int cursorCluster,
-    int viewportCells,
-  ) {
+    int viewportCells, {
+    required bool masked,
+  }) {
     if (viewportCells <= 0) return 0;
     if (clusters.isEmpty) return 0;
     // Painted column up to (but not including) cursorCluster.
     var rawCursorCol = 0;
     for (var i = 0; i < cursorCluster && i < clusters.length; i++) {
-      rawCursorCol += _obscureText ? 1 : terminalCellWidth(clusters[i]);
+      rawCursorCol += _clusterCells(clusters[i], masked: masked);
     }
     if (rawCursorCol <= viewportCells - 1) return 0;
     // Walk forward from the left until the cursor column fits within
@@ -467,13 +478,19 @@ class RenderTextInput extends RenderBox {
     var skip = 0;
     var dropped = 0;
     for (var i = 0; i < cursorCluster && i < clusters.length; i++) {
-      final cw = _obscureText ? 1 : terminalCellWidth(clusters[i]);
+      final cw = _clusterCells(clusters[i], masked: masked);
       if (rawCursorCol - dropped <= viewportCells - 1) break;
       dropped += cw;
       skip++;
     }
     return skip;
   }
+
+  /// Painted cells for one on-screen cluster. A masked cluster is the
+  /// validated one-cell [_obscuringCharacter]; anything else, including an
+  /// obscured field's placeholder, keeps its terminal cell width.
+  static int _clusterCells(String cluster, {required bool masked}) =>
+      masked ? 1 : terminalCellWidth(cluster);
 
   @override
   void detach() {

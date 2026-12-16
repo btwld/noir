@@ -31,7 +31,8 @@ void main() {
       RegExp(r'addListener\(handleControllerChanged\)').allMatches(mixin),
       hasLength(1),
     );
-    expect(mixin, contains('_repairingActiveSelection'));
+    // test/widgets/text_editing_owner_cardinality_test.dart holds that a
+    // repair's own selection write does not re-enter the listener.
     expect(mixin, contains('TextSelection.collapsed'));
     expect(mixin, isNot(contains('Future')));
     expect(mixin, isNot(contains('Timer')));
@@ -39,21 +40,14 @@ void main() {
   });
 
   test('editor States have one shared reconciliation and rebuild owner', () {
-    final stateSources = <String, ({String widgetType, String source})>{
-      '_TextInputState': (
-        widgetType: 'TextInput',
-        source: _slice(input, 'class _TextInputState', 'class _TextInputLeaf'),
-      ),
-      '_TextAreaState': (
-        widgetType: 'TextArea',
-        source: _slice(area, 'class _TextAreaState', 'class _TextAreaLeaf'),
-      ),
-    };
-
-    for (final entry in stateSources.entries) {
-      final stateName = entry.key;
-      final widgetType = entry.value.widgetType;
-      final source = entry.value.source;
+    for (final (widgetType, library) in [
+      ('TextInput', input),
+      ('TextArea', area),
+    ]) {
+      final (name: stateName, body: source) = _classMatching(
+        library,
+        RegExp('class (\\w+) extends State<$widgetType>'),
+      );
       expect(
         source,
         contains('TextEditingOwnerStateMixin<$widgetType>'),
@@ -104,7 +98,6 @@ void main() {
       'context.element',
       'RenderObjectElement',
       'visitChildren',
-      '_findLeafRenderObject',
     ]) {
       expect(
         area.contains(forbidden),
@@ -113,12 +106,28 @@ void main() {
       );
     }
 
-    final holder = _slice(
-      area,
-      'class _TextAreaLayoutMetrics',
-      'class _TextAreaState',
+    // test/widgets/text_area_controller_test.dart holds what the pair does:
+    // the latest completed layout sizes the cursor viewport, a pair with a
+    // zero axis falls back to the width and height hints, and a resize
+    // replaces the previous pair. This holds who may write and read it.
+    final holders = [
+      for (final match in _classHeader.allMatches(area))
+        if (_braceBody(area, match.end).contains('void publish(Size size)'))
+          match.group(1)!,
+    ];
+    expect(holders, hasLength(1), reason: 'one layout-metrics holder');
+    final holderName = holders.single;
+    final holderType = RegExp.escape(holderName);
+    expect(
+      holderName,
+      startsWith('_'),
+      reason: 'the layout-metrics holder stays library-private',
     );
-    expect(holder, contains('Size? _lastCompletedSize;'));
+    final holder = _classMatching(area, RegExp('class ($holderType) ')).body;
+    expect(
+      RegExp(r'^  Size\? \w+;$', multiLine: true).allMatches(holder),
+      hasLength(1),
+    );
     expect(holder, contains('Size? get lastCompletedSize'));
     expect(holder, contains('void publish(Size size)'));
     for (final forbidden in <String>[
@@ -140,31 +149,36 @@ void main() {
       );
     }
 
-    final state = _slice(area, 'class _TextAreaState', 'class _TextAreaLeaf');
+    final state = _classMatching(
+      area,
+      RegExp(r'class (\w+) extends State<TextArea>'),
+    ).body;
+    final stateHolders = RegExp(
+      'final $holderType (\\w+)\\s*=\\s*$holderType\\(\\);',
+    ).allMatches(state).toList();
     expect(
-      RegExp(
-        r'final _TextAreaLayoutMetrics _layoutMetrics\s*=\s*'
-        r'_TextAreaLayoutMetrics\(\);',
-      ).allMatches(state),
+      stateHolders,
       hasLength(1),
       reason: 'State must own exactly one identity-stable metrics holder',
     );
+    final stateMetrics = stateHolders.single.group(1)!;
     expect(
-      RegExp(r'_TextAreaLayoutMetrics\(\)').allMatches(area),
+      RegExp('$holderType\\(\\)').allMatches(area),
       hasLength(1),
       reason: 'production must construct only the State-lifetime holder',
     );
     expect(
-      RegExp(r'layoutMetrics:\s*_layoutMetrics,').allMatches(state),
+      RegExp(
+        'layoutMetrics:\\s*${RegExp.escape(stateMetrics)},',
+      ).allMatches(state),
       hasLength(1),
       reason: 'State must pass its exact lifetime holder to the leaf',
     );
-    final viewport = _slice(
+    final viewport = _braceBody(
       state,
-      '({int width, int height}) get _viewportCells',
-      'int _cursorCellCol()',
+      state.indexOf(' get ', state.indexOf('({int width, int height}) get ')),
     );
-    expect(viewport, contains('_layoutMetrics.lastCompletedSize'));
+    expect(viewport, contains('$stateMetrics.lastCompletedSize'));
     expect(
       viewport,
       matches(
@@ -188,14 +202,29 @@ void main() {
       reason: 'an unusable completed pair must use the whole fallback pair',
     );
 
-    final leaf = _slice(area, 'class _TextAreaLeaf', 'class RenderTextArea');
+    final leaf = _classMatching(
+      area,
+      RegExp(r'class (\w+) extends RenderObjectWidget'),
+    ).body;
     expect(leaf, contains('required this.layoutMetrics'));
-    expect(leaf, contains('final _TextAreaLayoutMetrics layoutMetrics;'));
-    expect(leaf, contains('RenderTextArea._forWidget('));
+    expect(leaf, contains('final $holderName layoutMetrics;'));
+    final leafConstructors = RegExp(
+      r'RenderTextArea\.(\w+)\(',
+    ).allMatches(leaf).toList();
+    expect(leafConstructors, hasLength(1));
+    expect(
+      leafConstructors.single.group(1),
+      startsWith('_'),
+      reason: 'only the widget may hand RenderTextArea a holder',
+    );
     expect(leaf, contains('layoutMetrics: layoutMetrics'));
 
     final render = area.substring(area.indexOf('class RenderTextArea'));
-    expect(render, contains('final _TextAreaLayoutMetrics? _layoutMetrics;'));
+    final renderHolders = RegExp(
+      'final $holderType\\? (\\w+);',
+    ).allMatches(render).toList();
+    expect(renderHolders, hasLength(1));
+    final publish = '${renderHolders.single.group(1)!}?.publish(size);';
     final layout = _slice(
       render,
       'void performBoxLayout(BoxConstraints constraints)',
@@ -203,7 +232,7 @@ void main() {
     );
     final sizeAssignment = layout.indexOf('size = Size(');
     final sizeAssignmentEnd = layout.indexOf(';', sizeAssignment);
-    final publication = layout.indexOf('_layoutMetrics?.publish(size);');
+    final publication = layout.indexOf(publish);
     expect(sizeAssignment, isNonNegative);
     expect(sizeAssignmentEnd, greaterThan(sizeAssignment));
     expect(
@@ -212,7 +241,7 @@ void main() {
       reason: 'metrics publication must follow successful size assignment',
     );
     expect(
-      RegExp(r'_layoutMetrics\?\.publish\(size\);').allMatches(area),
+      publish.allMatches(area),
       hasLength(1),
       reason: "completed render layout must remain the holder's sole writer",
     );
@@ -267,8 +296,44 @@ void main() {
       hasLength(1),
     );
     expect(publicBarrel, isNot(contains('RenderTextArea')));
-    expect(lowLevelBarrel, isNot(contains('_TextAreaLayoutMetrics')));
+    expect(lowLevelBarrel, isNot(contains(holderName)));
   });
+}
+
+final _classHeader = RegExp(
+  r'^(?:(?:abstract|base|final|sealed|interface)\s+)*class\s+(\w+)',
+  multiLine: true,
+);
+
+/// The name and source, header through closing brace, of the first class
+/// [header] matches; its first group is the class name.
+({String name, String body}) _classMatching(String source, RegExp header) {
+  final match = header.firstMatch(source);
+  expect(match, isNotNull, reason: 'missing class: ${header.pattern}');
+  final open = source.indexOf('{', match!.end);
+  return (
+    name: match.group(1)!,
+    body: source.substring(match.start, open) + _braceBody(source, open),
+  );
+}
+
+/// The brace-matched block that opens at the first `{` after [from].
+String _braceBody(String source, int from) {
+  final open = source.indexOf('{', from);
+  expect(open, isNonNegative, reason: 'missing body');
+  var depth = 0;
+  for (var index = open; index < source.length; index++) {
+    switch (source[index]) {
+      case '{':
+        depth++;
+      case '}':
+        depth--;
+        if (depth == 0) {
+          return source.substring(open, index + 1);
+        }
+    }
+  }
+  fail('unbalanced braces');
 }
 
 String _slice(String source, String startMarker, String endMarker) {

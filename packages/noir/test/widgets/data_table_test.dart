@@ -114,6 +114,72 @@ void main() {
   });
 
   group('DataTable body', () {
+    test('a short parent bounds the body under the header', () async {
+      final app = createTuiTestApp(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 4,
+              child: DataTable(
+                autofocus: true,
+                columns: _columns,
+                rowCount: 20,
+                selectedIndex: 0,
+                showScrollIndicator: true,
+                cellBuilder: _cell,
+              ),
+            ),
+            const Text('below'),
+          ],
+        ),
+        width: 24,
+        height: 6,
+      );
+      try {
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        app.pumpFrame();
+        for (var i = 0; i < 5; i++) {
+          app.mockInput.pressArrow(ArrowDirection.down);
+          app.pumpFrame();
+        }
+        final frame = app.captureFrame();
+        final lines = frame.toLines();
+        // The default ten-row table gets four rows: the header and a
+        // three-row body window that follows the highlight.
+        expect(lines[0], contains('name'));
+        expect(lines[3], contains('item5'));
+        expect(frame.getChar(23, 3), '▼');
+        expect(lines[4].trim(), 'below');
+      } finally {
+        app.dispose();
+      }
+    });
+
+    test('clicking the last row while the caller removes it', () async {
+      // The click focuses and moves the body's highlight, so the body
+      // rebuilds in the same frame the caller drops the row it confirmed.
+      final rows = List<String>.generate(4, (i) => 'row$i');
+      final key = GlobalKey<_RemovingTableState>();
+      final app = createTuiTestApp(
+        _RemovingTable(key: key, rows: rows),
+        width: 24,
+        height: 6,
+      );
+      try {
+        await Future<void>.delayed(Duration.zero);
+        app.pumpFrame();
+        app.mockMouse.click(1, 4);
+        await Future<void>.delayed(Duration.zero);
+        app.pumpFrame();
+        expect(rows, ['row0', 'row1', 'row2']);
+        expect(app.captureFrame().toText(), isNot(contains('row3')));
+      } finally {
+        app.dispose();
+      }
+    });
+
     test('only the visible rows are built', () {
       final built = <int>[];
       final capture = BufferCapture(width: 24, height: 8);
@@ -258,6 +324,102 @@ void main() {
       }
     });
 
+    test('a sorted label too wide for its column keeps the arrow', () {
+      final capture = BufferCapture(width: 24, height: 4);
+      try {
+        String headerOf(DataColumn column, {required bool ascending}) {
+          final frame = capture.capture(
+            SizedBox(
+              width: 12,
+              child: DataTable(
+                columns: [
+                  column,
+                  const DataColumn(label: 'x'),
+                ],
+                rowCount: 1,
+                height: 2,
+                sortColumnIndex: 0,
+                sortAscending: ascending,
+                cellBuilder: (context, row, index) => Text(
+                  index == 0 ? 'abcdefgh' : 'x',
+                  maxLines: 1,
+                  softWrap: false,
+                ),
+              ),
+            ),
+          );
+          // The first column spans the first five cells.
+          expect(frame.getRegion(0, 1, 5, 1), 'abcde');
+          return frame.getRegion(0, 0, 5, 1);
+        }
+
+        // The arrow owns the column's last cell; the label ellipsizes in
+        // the cells before it instead of swallowing the arrow.
+        expect(
+          headerOf(
+            const DataColumn(label: 'bytes', width: 5),
+            ascending: false,
+          ),
+          'b...▼',
+        );
+        expect(
+          headerOf(
+            const DataColumn(
+              label: 'longlabel',
+              width: 5,
+              alignment: Alignment.centerRight,
+            ),
+            ascending: true,
+          ),
+          'l...▲',
+        );
+        // A label that fits keeps the arrow beside it.
+        expect(
+          headerOf(
+            const DataColumn(
+              label: 'qty',
+              width: 5,
+              alignment: Alignment.centerRight,
+            ),
+            ascending: true,
+          ),
+          ' qty▲',
+        );
+        expect(
+          headerOf(const DataColumn(label: 'id', width: 5), ascending: true),
+          'id▲  ',
+        );
+      } finally {
+        capture.dispose();
+      }
+    });
+
+    test('a one-cell sorted column shows only its arrow', () {
+      final capture = BufferCapture(width: 12, height: 3);
+      try {
+        final frame = capture.capture(
+          SizedBox(
+            width: 12,
+            child: DataTable(
+              columns: const [
+                DataColumn(label: 'name', width: 1),
+                DataColumn(label: 'rest'),
+              ],
+              rowCount: 1,
+              height: 2,
+              sortColumnIndex: 0,
+              cellBuilder: (context, row, index) => const Text('z'),
+            ),
+          ),
+        );
+        expect(frame.getChar(0, 0), '▲');
+        expect(frame.getChar(1, 0), ' ', reason: 'the column spacing stays');
+        expect(frame.getRegion(2, 0, 4, 1), 'rest');
+      } finally {
+        capture.dispose();
+      }
+    });
+
     test(
       'clicking a sortable header asks for ascending, then reverses',
       () async {
@@ -378,4 +540,26 @@ void main() {
       capture.dispose();
     }
   });
+}
+
+/// A table whose confirmed row is removed from the caller's data.
+class _RemovingTable extends StatefulWidget {
+  const _RemovingTable({required this.rows, super.key});
+
+  final List<String> rows;
+
+  @override
+  State<_RemovingTable> createState() => _RemovingTableState();
+}
+
+class _RemovingTableState extends State<_RemovingTable> {
+  @override
+  Widget build(BuildContext context) => DataTable(
+    columns: const [DataColumn(label: 'row')],
+    rowCount: widget.rows.length,
+    height: 5,
+    selectedIndex: 0,
+    cellBuilder: (context, row, column) => Text(widget.rows[row]),
+    onSelect: (row) => setState(() => widget.rows.removeAt(row)),
+  );
 }

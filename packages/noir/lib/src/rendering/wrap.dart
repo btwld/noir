@@ -1,6 +1,7 @@
 import '../render/geometry.dart';
 import 'box.dart';
 import 'integer_allocation.dart';
+import 'object.dart';
 
 /// Main-axis or run-axis distribution used by [RenderWrap].
 enum WrapAlignment {
@@ -36,6 +37,9 @@ enum WrapCrossAlignment {
 }
 
 /// A render box that lays children into multiple runs.
+///
+/// Painting is clipped to this box on both axes, so runs or children that
+/// overflow a constrained width or height never paint outside it.
 final class RenderWrap extends RenderBox {
   /// Creates a wrapping layout.
   RenderWrap({
@@ -208,6 +212,24 @@ final class RenderWrap extends RenderBox {
           horizontal ? cross : main,
         );
       }
+    }
+  }
+
+  /// Paints children clipped to this box's bounds.
+  ///
+  /// Runs that do not fit the constrained cross axis are still laid out at
+  /// their natural offsets, so without the clip they would paint over
+  /// whatever the parent placed beyond this box.
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.canvas.save();
+    try {
+      context.canvas.clipRect(
+        Rect.fromLTWH(offset.dx + x, offset.dy + y, size.width, size.height),
+      );
+      super.paint(context, offset);
+    } finally {
+      context.canvas.restore();
     }
   }
 }

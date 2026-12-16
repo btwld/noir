@@ -230,6 +230,28 @@ void main() {
       );
     });
 
+    test('writes a mapped foreground as the terminal color it names', () {
+      const cyan = Color(0, 205 / 255, 205 / 255);
+      const terminalColors = <SgrColor, int>{
+        (red: 0, green: 205, blue: 205): 36,
+      };
+      expect(
+        encodeAnsiRow([
+          const AnsiRowCell('a', foreground: cyan),
+          const AnsiRowCell('b', foreground: Color(0, 0.5, 0.5)),
+        ], terminalColors: terminalColors),
+        '\x1b[0;36ma\x1b[0;38;2;0;128;128mb\x1b[0m',
+      );
+      expect(
+        encodeAnsiRow(
+          [const AnsiRowCell('a', foreground: cyan)],
+          colors: false,
+          terminalColors: terminalColors,
+        ),
+        'a',
+      );
+    });
+
     test('with colors off, drops colors and keeps attributes', () {
       expect(
         encodeAnsiRow(const <AnsiRowCell>[

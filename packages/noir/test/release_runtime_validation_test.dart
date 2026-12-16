@@ -37,6 +37,12 @@ void main() {
       'PASS:box-options-border-chars',
       'PASS:border-border-chars',
       'PASS:container-color-decoration',
+      'PASS:progress-bar-negative-width',
+      'PASS:diff-view-split-column-width',
+      'PASS:text-input-controller-and-value',
+      'PASS:list-view-item-extent',
+      'PASS:list-view-item-count',
+      'PASS:data-table-height',
     });
   });
 }

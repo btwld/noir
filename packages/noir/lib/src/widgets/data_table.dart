@@ -18,6 +18,7 @@ import 'align.dart';
 import 'container.dart';
 import 'flexible.dart';
 import 'icons.dart';
+import 'layout_builder.dart';
 import 'list_view.dart';
 import 'pointer_listener.dart';
 import 'row_column.dart';
@@ -133,6 +134,11 @@ class DataTable extends StatefulWidget {
   final DataTableCellBuilder cellBuilder;
 
   /// Rows of terminal height for the whole table, header included.
+  ///
+  /// A parent that bounds the height to fewer rows, such as a `SizedBox` or
+  /// `Expanded`, shrinks the table to the rows it offers: the header keeps
+  /// its row and the body window takes the rest. A plain `Column` child is
+  /// unbounded and keeps this height.
   final int height;
 
   /// Blank cells between adjacent columns, so a right-aligned column never
@@ -148,6 +154,9 @@ class DataTable extends StatefulWidget {
   final int? selectedIndex;
 
   /// Column currently marked as sorted, or null for none.
+  ///
+  /// The sorted header shows its direction arrow after the label. The arrow
+  /// keeps its cell in a narrow column, where the label ellipsizes before it.
   final int? sortColumnIndex;
 
   /// Direction of the arrow drawn on [sortColumnIndex].
@@ -186,6 +195,18 @@ class DataTable extends StatefulWidget {
 }
 
 class _DataTableState extends State<DataTable> {
+  @override
+  void initState() {
+    _validateDataTable(widget);
+    super.initState();
+  }
+
+  @override
+  void didUpdateWidget(DataTable oldWidget) {
+    _validateDataTable(widget);
+    super.didUpdateWidget(oldWidget);
+  }
+
   /// Distributes [cells] across [DataTable.columns]. The header and every body
   /// row go through this one function, which is what makes their cell
   /// boundaries identical rather than merely intended to be.
@@ -218,34 +239,51 @@ class _DataTableState extends State<DataTable> {
 
   Widget _headerCell(int index, ThemeData theme) {
     final column = widget.columns[index];
-    final sorted = widget.sortColumnIndex == index;
-    final arrow = sorted
-        ? (widget.sortAscending ? _ascending : _descending)
-        : '';
+    final style = TextStyle(color: theme.text, fontWeight: FontWeight.bold);
+    Widget label = Text(
+      column.label,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    if (widget.sortColumnIndex == index) {
+      // The arrow is laid out first and keeps its cell; the label ellipsizes
+      // in whatever the column has left. Appending the arrow to the label
+      // text would let a narrow column's ellipsis swallow it.
+      label = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: label),
+          Text(widget.sortAscending ? _ascending : _descending, style: style),
+        ],
+      );
+    }
     return PointerListener(
       onPointerDown: (event) {
         if (event.button == MouseButton.left) _handleHeaderClick(index);
       },
-      child: _aligned(
-        index,
-        Text(
-          '${column.label}$arrow',
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: theme.text, fontWeight: FontWeight.bold),
-        ),
-      ),
+      child: _aligned(index, label),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    // A parent shorter than [DataTable.height] bounds the table: the header
+    // keeps its row and the body window takes what remains, so the highlight
+    // scrolls within rows that are actually shown.
+    builder: (context, constraints) => _buildTable(
+      context,
+      math.min(widget.height, constraints.maxHeight ?? widget.height),
+    ),
+  );
+
+  Widget _buildTable(BuildContext context, int height) {
     final theme = Theme.maybeOf(context);
     final palette = theme ?? ThemeData.dark;
     // The header costs one row; the rest is body. No spacer — a one-cell
     // Divider under the header reads as an empty bar, not a rule.
-    final bodyHeight = math.max(0, widget.height - 1);
+    final bodyHeight = math.max(0, height - 1);
 
     Widget headerRow = _columnedRow([
       for (var i = 0; i < widget.columns.length; i++) _headerCell(i, palette),
@@ -279,12 +317,37 @@ class _DataTableState extends State<DataTable> {
           selectedBackgroundColor: widget.selectedBackgroundColor,
           onChanged: widget.onChanged,
           onSelect: widget.onSelect,
-          itemBuilder: (context, row, selected) => _columnedRow([
-            for (var i = 0; i < widget.columns.length; i++)
-              _aligned(i, widget.cellBuilder(context, row, i)),
-          ]),
+          // The body can rebuild from its own state before the enclosing
+          // LayoutBuilder hands it this table's row count during layout. A
+          // row the caller has since removed builds nothing rather than
+          // asking the caller's builder for it.
+          itemBuilder: (context, row, selected) => row < widget.rowCount
+              ? _columnedRow([
+                  for (var i = 0; i < widget.columns.length; i++)
+                    _aligned(i, widget.cellBuilder(context, row, i)),
+                ])
+              : const SizedBox.shrink(),
         ),
       ],
+    );
+  }
+}
+
+/// Rejects a table configuration in every build mode, before the state that
+/// shows it changes anything.
+void _validateDataTable(DataTable table) {
+  if (table.rowCount < 0) {
+    throw ArgumentError.value(
+      table.rowCount,
+      'rowCount',
+      'must not be negative',
+    );
+  }
+  if (table.height < 2) {
+    throw ArgumentError.value(
+      table.height,
+      'height',
+      'must leave a row for the header and one for the body',
     );
   }
 }

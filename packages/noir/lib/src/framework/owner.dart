@@ -78,8 +78,12 @@ class BuildOwner {
   /// Retired [State.deferDispose] batches awaiting release by [finalizeTree],
   /// bucketed by their host's maintained depth. Deepest bucket drains first,
   /// and one host's batches keep the order they retired in.
-  final SplayTreeMap<int, Queue<DeferredDisposalBatch>> _deferredDisposals =
-      SplayTreeMap<int, Queue<DeferredDisposalBatch>>();
+  final SplayTreeMap<int, Queue<_RetiredBatch>> _deferredDisposals =
+      SplayTreeMap<int, Queue<_RetiredBatch>>();
+
+  /// Elements that reconcile their children during layout and owe their
+  /// existing children that reconciliation. See [markNeedsLayoutBuild].
+  final Set<Element> _pendingLayoutBuilds = HashSet<Element>.identity();
 
   FrameCallback? _onFrame;
   late final bool _ownsPipelineOwner;
@@ -707,16 +711,38 @@ class BuildOwner {
   @internal
   void enqueueDeferredDisposal(Element host, DeferredDisposalBatch batch) {
     final depth = _depths[host] ?? 0;
-    _deferredDisposals
-        .putIfAbsent(depth, Queue<DeferredDisposalBatch>.new)
-        .add(batch);
+    _deferredDisposals.putIfAbsent(depth, Queue<_RetiredBatch>.new).add((
+      host: host,
+      batch: batch,
+    ));
+  }
+
+  /// Records that [element], which reconciles its children during layout
+  /// rather than during [buildScope], owes them that reconciliation.
+  ///
+  /// Until it reconciles them, or unmounts, a retired [State.deferDispose]
+  /// batch of any ancestor stays alive: those children may still read the
+  /// resource it releases. The element calls [clearNeedsLayoutBuild] and then
+  /// [finalizeTree] once they are reconciled. Not public app API.
+  @internal
+  void markNeedsLayoutBuild(Element element) {
+    _pendingLayoutBuilds.add(element);
+  }
+
+  /// Records that [element] no longer owes its children a layout-time
+  /// reconciliation. See [markNeedsLayoutBuild]. Not public app API.
+  @internal
+  void clearNeedsLayoutBuild(Element element) {
+    _pendingLayoutBuilds.remove(element);
   }
 
   /// Permanently unmounts every inactive element at the end of a build pass,
   /// then releases the retired [State.deferDispose] cleanups.
   ///
   /// A retired resource stays alive until its host's old descendants are gone,
-  /// so the drain runs after — never before — the unmount loop.
+  /// so the drain runs after — never before — the unmount loop. A batch whose
+  /// host has a descendant that still owes its children a layout-time
+  /// reconciliation stays queued for the [finalizeTree] that follows it.
   @internal
   void finalizeTree() {
     if (_inactiveElements.isEmpty && _deferredDisposals.isEmpty) {
@@ -731,17 +757,40 @@ class BuildOwner {
       }
     }
     // Deepest first. A cleanup that retires another host's batch mid-drain
-    // rejoins this loop at its own depth.
+    // rejoins this loop at its own depth. A held batch holds every later
+    // batch of its host too, so one host's batches keep their order.
+    final held = <(int, _RetiredBatch)>[];
     while (_deferredDisposals.isNotEmpty) {
       final depth = _deferredDisposals.lastKey()!;
       final bucket = _deferredDisposals[depth]!;
-      final batch = bucket.removeFirst();
+      final retired = bucket.removeFirst();
       if (bucket.isEmpty) {
         _deferredDisposals.remove(depth);
       }
-      failures.attempt(batch.drain);
+      if (_awaitsLayoutBuild(retired.host)) {
+        held.add((depth, retired));
+        continue;
+      }
+      failures.attempt(retired.batch.drain);
+    }
+    for (final (depth, retired) in held) {
+      _deferredDisposals
+          .putIfAbsent(depth, Queue<_RetiredBatch>.new)
+          .add(retired);
     }
     failures.rethrowFirst();
+  }
+
+  /// Whether a descendant of [host] still owes its children a layout-time
+  /// reconciliation.
+  bool _awaitsLayoutBuild(Element host) {
+    for (final pending in _pendingLayoutBuilds) {
+      for (var ancestor = pending.parent; ancestor != null;) {
+        if (identical(ancestor, host)) return true;
+        ancestor = ancestor.parent;
+      }
+    }
+    return false;
   }
 
   /// Advances animation tickers for the frame at [timeStamp].
@@ -788,6 +837,7 @@ class BuildOwner {
       _globalKeyRegistry.clear();
       _inactiveElements.clear();
       _deferredDisposals.clear();
+      _pendingLayoutBuilds.clear();
       _tickerScheduler.setFrameCallback(null);
       _onFrame = null;
       _building = false;
@@ -869,3 +919,7 @@ void registerElementWithBuildOwner(
 void unregisterElementFromBuildOwner(BuildOwner owner, Element element) {
   owner._unregisterElement(element);
 }
+
+/// A retired [State.deferDispose] batch and the element of the state that
+/// retired it.
+typedef _RetiredBatch = ({Element host, DeferredDisposalBatch batch});

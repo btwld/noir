@@ -31,7 +31,10 @@ import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
 
 import 'ansi_keys.dart';
+import 'app_output.dart';
+import 'driver_json.dart';
 import 'driver_polling.dart';
+import 'driver_shutdown.dart';
 import 'driver_tree.dart';
 
 /// Polls [frames] until it is greater than [before], or [cap] expires.
@@ -168,17 +171,13 @@ const Duration defaultSettle = Duration(milliseconds: 100);
 /// [waitFor] rather than a bare [capture].
 class NoirDriver {
   NoirDriver._({
-    required Process process,
     required VmService service,
     required String isolateId,
-    required Directory workspace,
-    required Future<int> exitCode,
+    required DriverShutdown shutdown,
     required Duration requestTimeout,
-  }) : _process = process,
-       _service = service,
+  }) : _service = service,
        _isolateId = isolateId,
-       _workspace = workspace,
-       _exitCode = exitCode,
+       _shutdown = shutdown,
        _requestTimeout = requestTimeout;
 
   /// Starts [entryPoint] in drive mode and connects to its VM service.
@@ -200,11 +199,21 @@ class NoirDriver {
   /// [width] and [height] set the emulated terminal size. The child's stdout
   /// and stderr are captured rather than inherited so the driving terminal
   /// stays clean for rendered frames; each line goes to [onAppOutput], which
-  /// defaults to a prefixed line on this process's stderr.
+  /// defaults to a prefixed line on this process's stderr. Bytes that are not
+  /// valid UTF-8 arrive as U+FFFD. Both streams are drained until the app
+  /// closes them, so the app never blocks writing its output. If
+  /// [onAppOutput] throws, the driver stops calling it and reports that first
+  /// error, once, to the zone that called [launch], as an uncaught error; a
+  /// failure reading the output is reported the same way. Neither affects
+  /// what [launch], [quit], or [kill] return or throw. The child's stdin
+  /// is a pipe this driver holds open and never writes to: when this process
+  /// ends without shutting the app down, the pipe closes and the app shuts
+  /// itself down rather than run on with nobody to quit it.
   ///
   /// [timeout] is one budget for process start, connection, isolate discovery,
-  /// and the first frame. A failed launch releases any acquired connection and
-  /// terminates the owned process, including resources that arrive late.
+  /// and the first frame. A failed launch terminates the owned process, then
+  /// releases its connection and workspace once it has exited, including
+  /// resources that arrive late, through the same path as [quit] and [kill].
   /// [requestTimeout] bounds each later service request, separately from an
   /// input method's frame-settle window. Expiry throws [TimeoutException]; it
   /// does not cancel work already accepted by the app.
@@ -232,98 +241,119 @@ class NoirDriver {
     final workspace = Directory.systemTemp.createTempSync('noir_drive_');
     final serviceInfo = File('${workspace.path}/service_info.json');
     final deadline = PollDeadline(timeout);
-    Process? process;
+    final started = Future<Process>.sync(
+      () => Process.start(
+        Platform.resolvedExecutable,
+        <String>[
+          if (build) 'run',
+          '--enable-vm-service=0',
+          '--write-service-info=${serviceInfo.path}',
+          // `dart info` would run the CLI's own command.
+          if (build) target.path else target.absolute.path,
+          ...arguments,
+        ],
+        environment: <String, String>{
+          'NOIR_DRIVE': '1',
+          'NOIR_DRIVE_SIZE': '${width}x$height',
+          // This driver owns the write end of the app's stdin and never
+          // writes to or closes it, so the app reads its end as the driver
+          // going away, however this process ends.
+          'NOIR_DRIVE_PARENT': 'stdin',
+        },
+      ),
+    );
+    DriverShutdown? shutdown;
     VmService? service;
     try {
       final launched = await acquireBeforeDeadline<Process>(
-        Process.start(
-          Platform.resolvedExecutable,
-          <String>[
-            if (build) 'run',
-            '--enable-vm-service=0',
-            '--write-service-info=${serviceInfo.path}',
-            // `dart info` would run the CLI's own command.
-            if (build) target.path else target.absolute.path,
-            ...arguments,
-          ],
-          environment: <String, String>{
-            'NOIR_DRIVE': '1',
-            'NOIR_DRIVE_SIZE': '${width}x$height',
-          },
-        ),
+        started,
         deadline: deadline,
-        release: (lateProcess) => _releaseFailedLaunch(lateProcess, workspace),
+        // A start that lands after the deadline is owned only to end it.
+        release: (lateProcess) => (_ownProcess(
+          lateProcess,
+          workspace,
+          () => null,
+        )..terminate()).closed.then<void>((_) {}),
         operation: 'Starting the driven process',
       );
-      process = launched;
-      var exited = false;
-      final exitCode = launched.exitCode.whenComplete(() => exited = true);
-      final report = onAppOutput ?? _reportAppOutput;
-      for (final stream in <Stream<List<int>>>[
-        launched.stdout,
-        launched.stderr,
-      ]) {
-        stream
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(report);
-      }
+      final owned = shutdown = _ownProcess(launched, workspace, () => service);
+      unawaited(
+        drainAppOutput(
+          <Stream<List<int>>>[launched.stdout, launched.stderr],
+          onAppOutput ?? _reportAppOutput,
+          onFailure: Zone.current.handleUncaughtError,
+        ),
+      );
 
-      service = await _connect(serviceInfo, () => exited, deadline);
+      final connection = service = await _connect(
+        serviceInfo,
+        () => owned.hasExited,
+        deadline,
+      );
       final vm = await deadline.bound(
-        service.getVM(),
+        connection.getVM(),
         onExpired: () {
           throw TimeoutException('Discovering the driven isolate', timeout);
         },
       );
       final isolateId = vm.isolates!.first.id!;
       final driver = NoirDriver._(
-        process: launched,
-        service: service,
+        service: connection,
         isolateId: isolateId,
-        workspace: workspace,
-        exitCode: exitCode,
+        shutdown: owned,
         requestTimeout: requestTimeout,
       );
       await driver._awaitDriverSurface(deadline);
       return driver;
     } on Object {
       // Cleanup retains ownership, but may not extend the launch deadline.
-      final connection = service;
-      if (connection != null) Future<void>.sync(connection.dispose).ignore();
-      if (process == null) {
-        _deleteWorkspace(workspace);
+      final owned = shutdown;
+      if (owned != null) {
+        // The connection and workspace are released once the process exits.
+        owned.terminate();
       } else {
-        _releaseFailedLaunch(process, workspace).ignore();
+        // A start that lands late is owned and released by its acquisition.
+        // One that fails, now or later, leaves only the workspace behind.
+        started
+            .then<void>(
+              (_) {},
+              onError: (Object _) => _deleteWorkspace(workspace),
+            )
+            .ignore();
       }
       rethrow;
     }
   }
 
-  final Process _process;
   final VmService _service;
   final String _isolateId;
-  final Directory _workspace;
-  final Future<int> _exitCode;
+  final DriverShutdown _shutdown;
   final Duration _requestTimeout;
 
   /// The emulated terminal size and the frames the app has painted.
-  Future<({int width, int height, int frames})> info() async {
-    final json = await _call('info');
-    return (
-      width: json['width']! as int,
-      height: json['height']! as int,
-      frames: json['frames']! as int,
-    );
-  }
+  ///
+  /// Every request in this class throws [FormatException] naming the
+  /// `ext.noir.driver.*` method when its response does not have the shape
+  /// that method promises.
+  Future<({int width, int height, int frames})> info() async => _parse(
+    'info',
+    await _call('info'),
+    (json) => (
+      width: readJson<int>(json, 'width'),
+      height: readJson<int>(json, 'height'),
+      frames: readJson<int>(json, 'frames'),
+    ),
+  );
 
   /// Captures the last rendered frame as text rows plus the cursor.
   Future<DriverFrame> capture() async =>
-      DriverFrame.fromJson(await _call('capture'));
+      _parse('capture', await _call('capture'), DriverFrame.fromJson);
 
   /// Captures the last rendered frame with per-cell colors and attributes.
-  Future<DriverFrame> captureCells() async => DriverFrame.fromJson(
+  Future<DriverFrame> captureCells() async => _parse(
+    'capture',
     await _call('capture', args: <String, Object?>{'format': 'cells'}),
+    DriverFrame.fromJson,
   );
 
   /// Fetches a structured element snapshot, unbounded when depth is omitted.
@@ -334,7 +364,7 @@ class NoirDriver {
           ? null
           : <String, Object?>{'maxDepth': '$maxDepth'},
     );
-    return DriverTree.fromJson(json);
+    return _parse('tree', json, DriverTree.fromJson);
   }
 
   /// Fetches a fresh tree and returns every exact [locator] match.
@@ -362,19 +392,25 @@ class NoirDriver {
   /// This is an explicit idle query. Input and resize settle on a later
   /// frame count instead, because a continuously animating app never goes
   /// quiet. Returns false when [timeout] expires first; capture still works.
+  /// [timeout] is measured on a monotonic clock and bounds a reply the app
+  /// never sends; a negative one is treated as zero.
   Future<bool> waitStable({
     Duration timeout = const Duration(seconds: 2),
   }) async {
+    final deadline = PollDeadline(timeout);
+    final Map<String, dynamic> json;
     try {
-      final json = await _call(
+      json = await _call(
         'waitStable',
-        args: <String, Object?>{'timeoutMs': '${timeout.inMilliseconds}'},
-        timeout: timeout,
+        args: <String, Object?>{
+          'timeoutMs': '${deadline.remaining.inMilliseconds}',
+        },
+        timeout: deadline.remaining,
       );
-      return json['stable'] == true;
     } on TimeoutException {
       return false;
     }
+    return _parse('waitStable', json, (json) => readJson<bool>(json, 'stable'));
   }
 
   /// Polls painted capture rows until one contains [text], then returns that frame.
@@ -434,13 +470,20 @@ class NoirDriver {
 
   /// Resizes the emulated terminal and reports the applied dimensions.
   Future<({int width, int height})> resize(int width, int height) async {
-    final json = await _call(
+    final applied = _parse(
       'resize',
-      args: <String, Object?>{'width': '$width', 'height': '$height'},
+      await _call(
+        'resize',
+        args: <String, Object?>{'width': '$width', 'height': '$height'},
+      ),
+      (json) => (
+        width: readJson<int>(json, 'width'),
+        height: readJson<int>(json, 'height'),
+        frames: readJson<int>(json, 'frames'),
+      ),
     );
-    final frameBaseline = json['frames']! as int;
-    await pollFrameAdvance(frames: _frames, before: frameBaseline);
-    return (width: json['width']! as int, height: json['height']! as int);
+    await pollFrameAdvance(frames: _frames, before: applied.frames);
+    return (width: applied.width, height: applied.height);
   }
 
   /// Rebuilds the whole widget tree through `ext.noir.reassemble`.
@@ -480,44 +523,55 @@ class NoirDriver {
 
   /// Waits up to [timeout] for the driven process's exit code.
   ///
-  /// Throws [TimeoutException] on expiry and kills the owned process. Its
-  /// workspace is retained until the process exits. Use [quit] to request
-  /// graceful shutdown, or [kill] to terminate it immediately.
+  /// Completes once the process has exited and its VM service connection and
+  /// temporary workspace are released. Throws [TimeoutException] on expiry
+  /// and kills the owned process; release still follows its exit. Use [quit]
+  /// to request graceful shutdown, or [kill] to terminate it immediately.
   Future<int> waitForExit({Duration timeout = const Duration(seconds: 10)}) =>
-      _waitForExit(PollDeadline(timeout));
+      _shutdown.wait(PollDeadline(timeout));
 
   /// Asks the app to shut down, then returns its exit code.
   ///
   /// A request that fails means the app cannot acknowledge, so it is killed
   /// instead. Drive mode holds the isolate open with a keep-alive timer, so
   /// waiting on an app that will never quit itself would hang the driver.
-  /// [timeout] bounds the request, connection cleanup, and exit wait together.
-  /// Throws [TimeoutException] if the process has not exited within that
-  /// budget; termination is still requested and its owned cleanup continues.
-  Future<int> quit({Duration timeout = const Duration(seconds: 10)}) async {
-    final deadline = PollDeadline(timeout);
-    try {
-      await _call('quit', timeout: deadline.remaining);
-    } on Object {
-      _process.kill(ProcessSignal.sigkill);
-    }
-    return _finish(deadline);
-  }
+  /// [timeout] bounds the request, the exit, and the release of the
+  /// connection and workspace together. Throws [TimeoutException] if they
+  /// have not finished within that budget; the process is then killed and its
+  /// release still follows the exit.
+  ///
+  /// [quit] and [kill] share one shutdown: a call made while another is in
+  /// flight returns the identical future, with that call's budget, and a call
+  /// after one finished returns its exit code without sending anything. Only
+  /// a shutdown that timed out is not reused, so a later call waits again.
+  /// The connection and workspace are released once, after the process
+  /// exits; when a release step fails, every other step still runs and the
+  /// first failure is what each call reports.
+  Future<int> quit({Duration timeout = const Duration(seconds: 10)}) =>
+      _shutdown.shutdown(
+        timeout,
+        request: (deadline) => _call('quit', timeout: deadline.remaining),
+      );
 
   /// Kills the app process, then returns its exit code.
-  /// Throws [TimeoutException] if exit and cleanup exceed [timeout].
+  ///
+  /// Kills at once even while a [quit] is in flight, then joins that shutdown
+  /// as [quit] describes. Throws [TimeoutException] if exit and release exceed
+  /// [timeout].
   Future<int> kill({Duration timeout = const Duration(seconds: 10)}) {
-    final deadline = PollDeadline(timeout);
-    _process.kill(ProcessSignal.sigkill);
-    return _finish(deadline);
+    _shutdown.terminate();
+    return _shutdown.shutdown(timeout);
   }
 
   Future<bool> _sendBytes(List<int> bytes, Duration settle) async {
-    final response = await _call(
+    final frameBaseline = _parse(
       'sendBytes',
-      args: <String, Object?>{'bytes': base64Encode(bytes)},
+      await _call(
+        'sendBytes',
+        args: <String, Object?>{'bytes': base64Encode(bytes)},
+      ),
+      (json) => readJson<int>(json, 'frames'),
     );
-    final frameBaseline = response['frames']! as int;
     // Wait for a paint, not for the scheduler to go idle. A pulsing app
     // never reports stable. If the input ended the app, the service is
     // gone and there will never be another frame.
@@ -556,37 +610,33 @@ class NoirDriver {
     return json;
   }
 
+  /// Reads one `ext.noir.driver.[method]` response with [read], naming the
+  /// method in the [FormatException] a malformed response throws.
+  T _parse<T>(
+    String method,
+    Map<String, dynamic> json,
+    T Function(Map<String, Object?> json) read,
+  ) {
+    try {
+      return read(json);
+    } on FormatException catch (error) {
+      throw FormatException(
+        'ext.noir.driver.$method returned a malformed response: '
+        '${error.message}',
+        jsonEncode(json),
+      );
+    }
+  }
+
   Future<void> _awaitDriverSurface(PollDeadline deadline) => awaitDriverReady(
     // Startup owns the launch budget. A deliberately short requestTimeout
     // applies only after launch and must not cut its readiness phase short.
-    frames: () async =>
-        (await _call('info', timeout: deadline.remaining))['frames']! as int,
+    frames: () async => _parse(
+      'info',
+      await _call('info', timeout: deadline.remaining),
+      (json) => readJson<int>(json, 'frames'),
+    ),
     timeout: deadline.remaining,
-  );
-
-  Future<int> _finish(PollDeadline deadline) async {
-    try {
-      await _service.dispose().timeout(deadline.remaining);
-    } on Object {
-      // A socket dropped by the exiting app is not a driver failure.
-    }
-    final code = await _waitForExit(deadline);
-    _deleteWorkspace(_workspace);
-    return code;
-  }
-
-  Future<int> _waitForExit(PollDeadline deadline) => deadline.bound(
-    _exitCode,
-    onExpired: () {
-      // Signal synchronously, then retain ownership until exit. Cleanup must
-      // neither extend the caller's budget nor delete a live app's workspace.
-      _releaseFailedLaunch(_process, _workspace).ignore();
-      Future<void>.sync(_service.dispose).ignore();
-      throw TimeoutException(
-        'Waiting for the driven app to exit',
-        deadline.budget,
-      );
-    },
   );
 }
 
@@ -602,15 +652,18 @@ class DriverFrame {
   });
 
   /// Reads one `ext.noir.driver.capture` response.
+  ///
+  /// Throws [FormatException] when [json] is not one.
   factory DriverFrame.fromJson(Map<String, dynamic> json) => DriverFrame(
-    width: json['width']! as int,
-    height: json['height']! as int,
-    lines: (json['lines']! as List<Object?>).cast<String>(),
+    width: readJson<int>(json, 'width'),
+    height: readJson<int>(json, 'height'),
+    lines: readJsonList<String>(json, 'lines'),
     rows: <List<DriverCell>>[
-      for (final row in (json['rows'] as List<Object?>?) ?? const <Object?>[])
-        _parseRow(row! as Map<String, Object?>),
+      if (json['rows'] != null)
+        for (final (index, row) in readJsonList<Object?>(json, 'rows').indexed)
+          _parseRow(jsonObject(row, '"rows"[$index]', json)),
     ],
-    cursor: DriverCursor.fromJson(json['cursor']! as Map<String, Object?>),
+    cursor: DriverCursor.fromJson(readJsonObject(json, 'cursor')),
   );
 
   /// Emulated terminal columns.
@@ -632,10 +685,18 @@ class DriverFrame {
   bool contains(String text) => lines.any((line) => line.contains(text));
 
   static List<DriverCell> _parseRow(Map<String, Object?> row) {
-    final chars = (row['chars']! as List<Object?>).cast<String>();
-    final foregrounds = (row['fg']! as List<Object?>).cast<String>();
-    final backgrounds = (row['bg']! as List<Object?>).cast<String>();
-    final attributes = (row['attrs']! as List<Object?>).cast<int>();
+    final chars = readJsonList<String>(row, 'chars');
+    final foregrounds = readJsonList<String>(row, 'fg');
+    final backgrounds = readJsonList<String>(row, 'bg');
+    final attributes = readJsonList<int>(row, 'attrs');
+    if (foregrounds.length != chars.length ||
+        backgrounds.length != chars.length ||
+        attributes.length != chars.length) {
+      throw FormatException(
+        'Expected "fg", "bg", and "attrs" to hold one entry per cell',
+        row,
+      );
+    }
     return <DriverCell>[
       for (var x = 0; x < chars.length; x++)
         DriverCell(
@@ -684,13 +745,15 @@ class DriverCursor {
   });
 
   /// Reads the `cursor` object of a capture response.
+  ///
+  /// Throws [FormatException] when [json] is not one.
   factory DriverCursor.fromJson(Map<String, Object?> json) => DriverCursor(
-    visible: json['visible']! as bool,
-    x: json['x']! as int,
-    y: json['y']! as int,
-    style: json['style']! as String,
-    color: DriverColor.parse(json['color']! as String),
-    blinking: json['blinking']! as bool,
+    visible: readJson<bool>(json, 'visible'),
+    x: readJson<int>(json, 'x'),
+    y: readJson<int>(json, 'y'),
+    style: readJson<String>(json, 'style'),
+    color: DriverColor.parse(readJson<String>(json, 'color')),
+    blinking: readJson<bool>(json, 'blinking'),
   );
 
   /// Whether the app showed the cursor.
@@ -793,14 +856,25 @@ Future<VmService> _connect(
   );
 }
 
-Future<void> _releaseFailedLaunch(Process process, Directory workspace) async {
-  try {
-    process.kill(ProcessSignal.sigkill);
-    await process.exitCode;
-  } finally {
-    _deleteWorkspace(workspace);
-  }
-}
+/// Owns [process] from here on: killing it ends it, and once it has exited
+/// its workspace is deleted and the [connection] it has by then is released.
+///
+/// The shutdown holds [process], and with it the write end of the app's
+/// stdin, until the exit. A collected pipe would close and read as a lost
+/// driver on the app's side.
+DriverShutdown _ownProcess(
+  Process process,
+  Directory workspace,
+  VmService? Function() connection,
+) => DriverShutdown(
+  exitCode: process.exitCode,
+  terminate: () => process.kill(ProcessSignal.sigkill),
+  release: <FutureOr<void> Function()>[
+    // Synchronous, so a connection that is slow to close cannot hold it up.
+    () => _deleteWorkspace(workspace),
+    () => connection()?.dispose(),
+  ],
+);
 
 Uri? _readServiceUri(File serviceInfo) {
   if (!serviceInfo.existsSync()) {

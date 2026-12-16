@@ -113,7 +113,7 @@ class _OwnerProbeState extends State<_OwnerProbe>
   @override
   void didUpdateWidget(_OwnerProbe oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     assert(identical(widget.controller, oldWidget.controller));
     if (widget.parentText != oldWidget.parentText &&
         widget.parentText != null &&

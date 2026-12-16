@@ -2,6 +2,7 @@
 // ignore_for_file: avoid_positional_boolean_parameters
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../core/color.dart';
 import '../core/input.dart';
@@ -17,6 +18,7 @@ import '../framework/widget.dart';
 import '../painting/text_style.dart';
 import 'flexible.dart';
 import 'icons.dart';
+import 'layout_builder.dart';
 import 'list_view.dart';
 import 'row_column.dart';
 import 'sized_box.dart';
@@ -279,6 +281,11 @@ class TreeView<T> extends StatefulWidget {
   final TreeViewItemBuilder<T> itemBuilder;
 
   /// Number of visible rows. Must be non-negative.
+  ///
+  /// A parent that bounds the height to fewer rows, such as a `SizedBox` or
+  /// `Expanded`, shrinks the window to the rows it offers, and the selection
+  /// scrolls within them. A plain `Column` child is unbounded and keeps this
+  /// height.
   final int height;
 
   /// Horizontal cells added for each depth level. Must be non-negative.
@@ -424,8 +431,7 @@ class _TreeViewState<T> extends State<TreeView<T>> {
     return KeyEventResult.handled;
   }
 
-  Widget _buildRow(BuildContext context, int index, bool selected) {
-    final entry = widget.controller._visibleEntries[index];
+  Widget _buildRow(BuildContext context, _TreeEntry<T> entry, bool selected) {
     final palette = Theme.maybeOf(context) ?? ThemeData.dark;
     final chromeStyle = TextStyle(
       color: selected ? palette.selectedForeground : palette.text,
@@ -461,21 +467,36 @@ class _TreeViewState<T> extends State<TreeView<T>> {
           (intent, context) => _collapseOrSelectParent(),
         ),
       },
-      child: ListView(
-        itemCount: widget.controller._visibleEntries.length,
-        height: widget.height,
-        controller: widget.viewportController,
-        selectedIndex: widget.controller.selectedIndex < 0
-            ? 0
-            : widget.controller.selectedIndex,
-        showScrollIndicator: widget.showScrollIndicator,
-        backgroundColor: widget.backgroundColor,
-        selectedBackgroundColor: widget.selectedBackgroundColor,
-        focusNode: widget.focusNode,
-        autofocus: widget.autofocus,
-        onChanged: _selectIndex,
-        onSelect: _activateIndex,
-        itemBuilder: _buildRow,
+      // A parent shorter than [TreeView.height] bounds the window, so the
+      // list scrolls the selection into the rows that are actually shown
+      // instead of moving it under the clip.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // The list can rebuild from its own state before this builder runs
+          // again during layout, so its rows index the entries counted here,
+          // never the controller's live list.
+          final entries = widget.controller._visibleEntries;
+          return ListView(
+            itemCount: entries.length,
+            height: math.min(
+              widget.height,
+              constraints.maxHeight ?? widget.height,
+            ),
+            controller: widget.viewportController,
+            selectedIndex: widget.controller.selectedIndex < 0
+                ? 0
+                : widget.controller.selectedIndex,
+            showScrollIndicator: widget.showScrollIndicator,
+            backgroundColor: widget.backgroundColor,
+            selectedBackgroundColor: widget.selectedBackgroundColor,
+            focusNode: widget.focusNode,
+            autofocus: widget.autofocus,
+            onChanged: _selectIndex,
+            onSelect: _activateIndex,
+            itemBuilder: (context, index, selected) =>
+                _buildRow(context, entries[index], selected),
+          );
+        },
       ),
     ),
   );

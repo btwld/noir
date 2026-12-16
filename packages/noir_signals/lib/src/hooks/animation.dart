@@ -8,7 +8,9 @@ import 'listenable.dart';
 /// [duration] and [reverseDuration] update the retained controller. Changing
 /// [vsync] or an explicit key recreates it because Noir's controller has no
 /// resync operation. [initialValue], [lowerBound], [upperBound], and
-/// [debugLabel] are used only when a controller is created.
+/// [debugLabel] are used only when a controller is created. A retired
+/// controller is disposed after the widgets built from the previous
+/// configuration have reconciled.
 AnimationController useAnimationController({
   Duration duration = const Duration(milliseconds: 300),
   Duration? reverseDuration,
@@ -96,7 +98,9 @@ final class _AnimationControllerHookState
   @override
   void dispose() {
     try {
-      _controller.dispose();
+      // Children built from the previous configuration may still hold the
+      // controller, so release it only once they have reconciled.
+      deferDispose(_controller.dispose);
     } finally {
       super.dispose();
     }

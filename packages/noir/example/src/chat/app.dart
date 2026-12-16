@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:noir/noir.dart';
 
+import '../shared/error_notice.dart';
 import 'claude_cli_backend.dart';
 import 'protocol.dart';
 import 'session_controller.dart';
@@ -1215,15 +1216,13 @@ class _ChatDemoAppState extends State<ChatDemoApp> {
           _buildToolEntry(context, entry),
           marker: _turnMarker(theme),
         ),
-        AgentEntryKind.notice => _markRow(
-          Text(
-            entry.text,
-            style: TextStyle(
-              color: entry.status == AgentEntryStatus.failed
-                  ? theme.danger
-                  : theme.textMuted,
-            ),
+        AgentEntryKind.notice when entry.status == AgentEntryStatus.failed =>
+          _markRow(
+            Text(entry.text, style: TextStyle(color: theme.danger)),
+            marker: Text(Icons.close, style: TextStyle(color: theme.danger)),
           ),
+        AgentEntryKind.notice => _markRow(
+          Text(entry.text, style: TextStyle(color: theme.textMuted)),
         ),
         AgentEntryKind.unknown => _markRow(
           Column(
@@ -1436,8 +1435,7 @@ class _ChatDemoAppState extends State<ChatDemoApp> {
           Text(request.reason),
           if (request.preview case final preview?)
             _buildToolContent(preview, request.previewContentKind),
-          if (_session.lastError case final error?)
-            Text(error, style: TextStyle(color: theme.danger)),
+          if (_session.lastError case final error?) ErrorNotice(error),
           Row(
             spacing: 1,
             mainAxisAlignment: MainAxisAlignment.end,
@@ -1468,7 +1466,6 @@ class _ChatDemoAppState extends State<ChatDemoApp> {
   }
 
   Widget _buildQuestionModal(BuildContext context) {
-    final theme = Theme.of(context);
     final request = _session.questionRequest;
     if (request == null) return const SizedBox();
     final choiceHeight = request.choices.length > 4
@@ -1521,8 +1518,7 @@ class _ChatDemoAppState extends State<ChatDemoApp> {
                 ),
               ],
             ),
-          if (_session.lastError case final error?)
-            Text(error, style: TextStyle(color: theme.danger)),
+          if (_session.lastError case final error?) ErrorNotice(error),
         ],
       ),
     );
@@ -1550,8 +1546,7 @@ class _ChatDemoAppState extends State<ChatDemoApp> {
             focusNode: _modelPickerFocus,
             onSelect: (index, option) => _selectModel(option.value!),
           ),
-          if (_session.lastError case final error?)
-            Text(error, style: TextStyle(color: Theme.of(context).danger)),
+          if (_session.lastError case final error?) ErrorNotice(error),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -1595,8 +1590,7 @@ class _ChatDemoAppState extends State<ChatDemoApp> {
               ),
               onActivate: _activateSession,
             ),
-          if (_session.lastError case final error?)
-            Text(error, style: TextStyle(color: Theme.of(context).danger)),
+          if (_session.lastError case final error?) ErrorNotice(error),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [

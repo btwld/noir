@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -5,6 +6,7 @@ import 'package:noir/noir.dart';
 import 'package:noir/noir_low_level.dart';
 import 'package:noir/src/app/app.dart' show mountTuiAppForTesting;
 import 'package:noir/src/app/driver.dart';
+import 'package:noir/src/core/buffer.dart' show debugResolveBufferCharacters;
 import 'package:noir_driver/noir_driver.dart';
 import 'package:test/test.dart';
 
@@ -533,6 +535,44 @@ void main() {
       expect(host.info()['frames'], 1);
     });
 
+    test('frames are presented without serializing them', () async {
+      final host = DriverHost.create(width: 12, height: 2);
+      addTearDown(host.dispose);
+      final renderer = host.binding.renderer!;
+      // Only a native render copies a frame into the current buffer, and it
+      // is also what appends the frame's bytes to the non-terminal sink,
+      // which keeps every byte until the renderer is destroyed.
+      String rendered() =>
+          debugResolveBufferCharacters(renderer.debugCurrentBuffer);
+
+      host.binding.runApp(const _Counter());
+      await host.waitStable();
+      expect(host.info()['frames'], 1);
+      expect(host.capture()['lines'], <String>['count 0', '']);
+      expect(rendered(), isNot(contains('count')));
+
+      for (var press = 1; press <= 3; press++) {
+        host.sendBytes(base64Encode(utf8.encode('\x1b[A')));
+        await host.waitStable();
+        expect(host.info()['frames'], press + 1);
+        expect(host.capture()['lines'], <String>['count $press', '']);
+      }
+
+      host.resize(20, 3);
+      host.binding.debugFlushFrame();
+      expect(host.info()['frames'], 5);
+      final resized = host.capture(format: DriverCaptureFormat.cells);
+      expect(resized['width'], 20);
+      expect(resized['lines'], <String>['count 3', '', '']);
+      expect(
+        ((resized['rows']! as List<Object?>).first!
+            as Map<String, Object?>)['chars'],
+        hasLength(20),
+      );
+      expect(rendered(), isNot(contains('count')));
+      expect(host.debugImageFrame, isNull, reason: 'no image was shown');
+    });
+
     test('waitStable resolves once the scheduler goes quiet', () async {
       final host = DriverHost.create(width: 8, height: 1);
       addTearDown(host.dispose);
@@ -633,6 +673,177 @@ void main() {
       expect(host.info, throwsStateError, reason: 'the host is disposed too');
     },
   );
+
+  group('parent loss', () {
+    test('a driver-launched app shuts down when its stdin closes', () async {
+      final parent = StreamController<List<int>>();
+      final exits = <int>[];
+      final host = createDriveModeHost(
+        const <String, String>{'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': 'stdin'},
+        stdin: parent.stream,
+        exitProcess: exits.add,
+      )!;
+      addTearDown(host.dispose);
+      final app = mountTuiAppForTesting(
+        host.binding,
+        const _Counter(),
+        exitCodeSink: host.handleAppExit,
+      );
+      host.start(app);
+      expect(parent.hasListener, isTrue);
+
+      // The driver never writes; data on the channel is not a loss.
+      parent.add(<int>[0x0a]);
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, isEmpty);
+
+      await parent.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, [0], reason: 'the orphaned app exits on its own');
+      expect(host.info, throwsStateError, reason: 'after disposing the host');
+      expect(parent.hasListener, isFalse);
+    });
+
+    test('every host of a process can watch the one stdin', () async {
+      // The process stdin is single-subscription: a host started after an
+      // earlier one, or a start retried after a failure, must still watch it.
+      const environment = <String, String>{
+        'NOIR_DRIVE': '1',
+        'NOIR_DRIVE_PARENT': 'stdin',
+      };
+      final stdin = StreamController<List<int>>();
+      // One stream object, as the process stdin is.
+      final source = stdin.stream;
+      final exits = <int>[];
+      for (var run = 0; run < 2; run++) {
+        final host = createDriveModeHost(
+          environment,
+          stdin: source,
+          exitProcess: exits.add,
+        )!;
+        addTearDown(host.dispose);
+        host
+          ..start(
+            mountTuiAppForTesting(
+              host.binding,
+              const _Counter(),
+              exitCodeSink: host.handleAppExit,
+            ),
+          )
+          ..dispose();
+      }
+
+      final last = createDriveModeHost(
+        environment,
+        stdin: source,
+        exitProcess: exits.add,
+      )!;
+      addTearDown(last.dispose);
+      last.start(
+        mountTuiAppForTesting(
+          last.binding,
+          const _Counter(),
+          exitCodeSink: last.handleAppExit,
+        ),
+      );
+      await stdin.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, [0], reason: 'only the live host shuts down');
+      expect(last.info, throwsStateError);
+    });
+
+    test('a failed channel counts as a lost parent', () async {
+      final parent = StreamController<List<int>>();
+      addTearDown(parent.close);
+      final exits = <int>[];
+      final host = createDriveModeHost(
+        const <String, String>{'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': 'stdin'},
+        stdin: parent.stream,
+        exitProcess: exits.add,
+      )!;
+      addTearDown(host.dispose);
+      host.start(
+        mountTuiAppForTesting(
+          host.binding,
+          const _Counter(),
+          exitCodeSink: host.handleAppExit,
+        ),
+      );
+
+      parent.addError(const io.StdinException('read failed'));
+      await Future<void>.delayed(Duration.zero);
+      expect(exits, [0]);
+      expect(host.info, throwsStateError);
+    });
+
+    for (final environment in const <Map<String, String>>[
+      {'NOIR_DRIVE': '1'},
+      {'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': ''},
+      {'NOIR_DRIVE': '1', 'NOIR_DRIVE_PARENT': 'pipe'},
+    ]) {
+      test('an app the driver did not launch ignores stdin: $environment', () {
+        final parent = StreamController<List<int>>();
+        // Nothing listens, so the close it returns would never complete.
+        addTearDown(() => unawaited(parent.close()));
+        final host = createDriveModeHost(
+          environment,
+          stdin: parent.stream,
+          exitProcess: (_) => fail('must not exit'),
+        )!;
+        addTearDown(host.dispose);
+        host.start(
+          mountTuiAppForTesting(
+            host.binding,
+            const _Counter(),
+            exitCodeSink: host.handleAppExit,
+          ),
+        );
+
+        expect(parent.hasListener, isFalse);
+      });
+    }
+  });
+
+  test('a failed extension registration is retried, not skipped', () {
+    final registered = <String>{};
+    final attempts = <String>[];
+    final failure = ArgumentError('ext.noir.driver.tree is taken');
+    expect(
+      () => registerDriverExtensions(
+        registered: registered,
+        register: (method, _) {
+          attempts.add(method);
+          if (method == 'ext.noir.driver.tree') throw failure;
+        },
+      ),
+      throwsA(same(failure)),
+    );
+    expect(registered, <String>{
+      'ext.noir.driver.info',
+      'ext.noir.driver.capture',
+    }, reason: 'only registrations that succeeded are recorded');
+
+    attempts.clear();
+    registerDriverExtensions(
+      registered: registered,
+      register: (method, _) => attempts.add(method),
+    );
+    expect(attempts, <String>[
+      'ext.noir.driver.tree',
+      'ext.noir.driver.sendBytes',
+      'ext.noir.driver.resize',
+      'ext.noir.driver.waitStable',
+      'ext.noir.driver.quit',
+    ], reason: 'a later start registers exactly what is still missing');
+    expect(registered, hasLength(7));
+
+    attempts.clear();
+    registerDriverExtensions(
+      registered: registered,
+      register: (method, _) => attempts.add(method),
+    );
+    expect(attempts, isEmpty, reason: 'a registered name is never repeated');
+  });
 
   test('runTuiApp wires a driven in-app exit to the host', () {
     // The test above mounts through the host directly; this asserts the

@@ -53,6 +53,48 @@ void main() {
       expect(render(0.5, width: 0), isEmpty);
     });
 
+    test('a constrained bar fills by the cells it actually gets', () {
+      // The default 20 cells squeezed to 10: half of 10 is 5 cells, not the
+      // first 10 of 20 (which would read as a full bar).
+      final frame = capture.capture(
+        const SizedBox(width: 10, child: ProgressBar(value: 0.5)),
+      );
+      expect(frame.toLines().single, '█████░░░░░');
+    });
+
+    test(
+      'a constrained bar keeps eighth-cell steps at its effective width',
+      () {
+        // 8 effective of 20 cells * 0.5625 = 4.5 cells -> four full and a half.
+        final frame = capture.capture(
+          const SizedBox(width: 8, child: ProgressBar(value: 0.5625)),
+        );
+        expect(frame.toLines().single, '████▌░░░');
+      },
+    );
+
+    test('a full constrained bar fills exactly the constrained cells', () {
+      final frame = capture.capture(
+        const SizedBox(width: 6, child: ProgressBar(value: 1)),
+      );
+      expect(frame.toLines().single, '██████');
+      expect(frame.getChar(6, 0), ' ');
+    });
+
+    test('a zero-width constraint renders nothing', () {
+      final frame = capture.capture(
+        const SizedBox(width: 0, child: ProgressBar(value: 0.5)),
+      );
+      expect(frame.toLines().single, isEmpty);
+    });
+
+    test('a bar narrower than its constraint keeps its configured width', () {
+      final frame = capture.capture(
+        const SizedBox(width: 12, child: ProgressBar(value: 0.5, width: 4)),
+      );
+      expect(frame.toLines().single, '██░░');
+    });
+
     test('fill and track take their colors from the theme', () {
       final frame = capture.capture(
         Theme(

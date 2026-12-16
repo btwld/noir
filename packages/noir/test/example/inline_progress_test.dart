@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:noir/noir.dart';
 import 'package:noir/noir_low_level.dart';
@@ -32,7 +33,10 @@ void main() {
       addTearDown(output.close);
       await expectLater(
         reportScan(
-          Stream<int?>.fromIterable([0, null]),
+          Stream<Object?>.fromIterable(<Object?>[
+            for (var i = 0; i < scanSteps.length; i++) i,
+            scanFinished,
+          ]),
           progress: _ProbeProgress('finished'),
           output: output,
         ),
@@ -47,14 +51,14 @@ void main() {
           final output = StringBuffer();
           final done = Completer<void>();
           final progress = _ProbeProgress(failure);
-          Stream<int?> events() async* {
+          Stream<Object?> events() async* {
             yield 0;
             if (failure == 'stream') done.completeError(StateError('closed'));
             await Future<void>.delayed(Duration.zero);
             for (var i = 1; i < scanSteps.length; i++) {
               yield i;
             }
-            yield null;
+            yield scanFinished;
           }
 
           await reportScan(
@@ -69,6 +73,102 @@ void main() {
         },
       );
     }
+
+    group('reports success only for a whole, ordered scan', () {
+      final all = <Object?>[for (var i = 0; i < scanSteps.length; i++) i];
+
+      Future<void> expectFailure(List<Object?> events, Matcher error) async {
+        final output = StringBuffer();
+        final progress = _ProbeProgress('none');
+        await expectLater(
+          reportScan(
+            Stream<Object?>.fromIterable(events),
+            progress: progress,
+            output: output,
+          ),
+          throwsA(error),
+        );
+        expect(output.isEmpty, isTrue, reason: 'no success line');
+        expect(progress.closes, 1);
+      }
+
+      test(
+        'a stream that ends after the first step is not a success',
+        () => expectFailure(
+          <Object?>[0],
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('1 of 5 steps'),
+          ),
+        ),
+      );
+
+      test(
+        'a worker that exits before finishing is not a success',
+        () => expectFailure(
+          <Object?>[0, 1, null, 2],
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('2 of 5 steps'),
+          ),
+        ),
+      );
+
+      test(
+        'a worker error is the reported failure',
+        () => expectFailure(
+          <Object?>[
+            0,
+            <String>['disk unreadable', '#0 scan'],
+          ],
+          isA<RemoteError>().having(
+            (error) => error.toString(),
+            'message',
+            'disk unreadable',
+          ),
+        ),
+      );
+
+      test(
+        'a step out of order is a protocol failure',
+        () => expectFailure(
+          <Object?>[0, 2],
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('step 3 before step 2'),
+          ),
+        ),
+      );
+
+      test(
+        'finishing before every step ran is not a success',
+        () => expectFailure(
+          <Object?>[0, 1, scanFinished],
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('2 of 5 steps'),
+          ),
+        ),
+      );
+
+      test('every step in order and an explicit finish is a success', () {
+        final output = StringBuffer();
+        final progress = _ProbeProgress('none');
+        return reportScan(
+          Stream<Object?>.fromIterable(<Object?>[...all, scanFinished, null]),
+          progress: progress,
+          output: output,
+        ).then((_) {
+          expect(output.toString(), 'Scan complete: 5 steps.\n');
+          expect(progress.starts, scanSteps.length);
+          expect(progress.finishes, scanSteps.length);
+        });
+      });
+    });
 
     test('a cleanup failure cannot replace a scan failure', () async {
       final output = StringBuffer();
@@ -266,6 +366,7 @@ final class _ProbeProgress implements ScanProgress {
   _ProbeProgress(this.failure);
   final String failure;
   int starts = 0;
+  int finishes = 0;
   int closes = 0;
 
   @override
@@ -279,6 +380,7 @@ final class _ProbeProgress implements ScanProgress {
 
   @override
   void finished(int index, Duration took) {
+    finishes++;
     if (failure == 'finished') throw StateError('closed');
   }
 

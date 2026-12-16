@@ -200,6 +200,29 @@ void main() {
       }
     });
 
+    test('the highlighted option is bold, so it reads without color', () {
+      final capture = BufferCapture(width: 10, height: 2);
+      try {
+        final captured = capture.capture(
+          Select<int>(
+            height: 2,
+            selectedIndex: 1,
+            options: const [
+              SelectOption(name: 'One', value: 1, description: 'a'),
+              SelectOption(name: 'Two', value: 2, description: 'b'),
+            ],
+          ),
+        );
+
+        for (var x = 0; x < 5; x++) {
+          expect(captured.getCell(x, 0).isBold, isFalse, reason: 'row 0, $x');
+          expect(captured.getCell(x, 1).isBold, isTrue, reason: 'row 1, $x');
+        }
+      } finally {
+        capture.dispose();
+      }
+    });
+
     test('scroll indicator follows the laid-out rows, not the height '
         'hint', () {
       // The host grants fewer rows than `height` asks for, so the list
@@ -224,6 +247,67 @@ void main() {
 
         expect(captured.getChar(9, 0), ' ', reason: 'top of list, no up arrow');
         expect(captured.getChar(9, 3), '▼', reason: 'six rows remain below');
+      } finally {
+        capture.dispose();
+      }
+    });
+
+    test('a one-row window shows one arrow: down while more follow, '
+        'otherwise up', () {
+      // One row cannot hold both arrows. The bottom row wins, as in
+      // ListView, and a filled row must not blank the up arrow on the last
+      // option.
+      final capture = BufferCapture(width: 8, height: 1);
+      try {
+        String indicatorAt(int selected) {
+          final frame = capture.capture(
+            Select<int>(
+              height: 1,
+              selectedIndex: selected,
+              showScrollIndicator: true,
+              backgroundColor: Color.blue,
+              options: List<SelectOption<int>>.generate(
+                3,
+                (i) => SelectOption(name: 'Item $i', value: i),
+              ),
+            ),
+          );
+          expect(
+            frame.toLines().single,
+            startsWith('Item $selected'),
+            reason: 'the selected option keeps the row',
+          );
+          return frame.getChar(6, 0);
+        }
+
+        expect(indicatorAt(0), '▼', reason: 'only options below');
+        expect(indicatorAt(1), '▼', reason: 'both ways: the bottom row wins');
+        expect(indicatorAt(2), '▲', reason: 'only options above');
+      } finally {
+        capture.dispose();
+      }
+    });
+
+    test('a one-column Select keeps its option instead of an arrow', () {
+      final capture = BufferCapture(width: 4, height: 2);
+      try {
+        final frame = capture.capture(
+          SizedBox(
+            width: 1,
+            height: 2,
+            child: Select<String>(
+              height: 2,
+              selectedIndex: 3,
+              showScrollIndicator: true,
+              options: [
+                for (final name in ['A', 'B', 'C', 'D'])
+                  SelectOption(name: name, value: name),
+              ],
+            ),
+          ),
+        );
+        expect(frame.getChar(0, 0), 'C');
+        expect(frame.getChar(0, 1), 'D');
       } finally {
         capture.dispose();
       }

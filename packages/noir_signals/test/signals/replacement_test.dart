@@ -47,6 +47,45 @@ void main() {
       expect(first!.disposed, isTrue);
     });
 
+    test('the retired signal stops rebuilding the host at once', () {
+      final host = TestElementHost();
+      addTearDown(host.dispose);
+      var key = 0;
+      var builds = 0;
+      final unwatched = <int>[0, 0];
+      Signal<int>? first;
+
+      Widget buildRoot() => SignalBuilder(
+        builder: (context) {
+          builds++;
+          final slot = key;
+          final count = useSignal(
+            key,
+            keys: <Object?>[key],
+            options: SignalOptions<int>(unwatched: () => unwatched[slot]++),
+          );
+          first ??= count;
+          return Text('${count.value}');
+        },
+      );
+
+      host.mount(buildRoot());
+      key = 1;
+      host.update(buildRoot());
+      expect(builds, 2);
+      expect(unwatched, <int>[1, 0], reason: 'detached during the build');
+
+      // Still alive until the pass finalizes, but no longer observed.
+      expect(first!.disposed, isFalse);
+      first!.value = 100;
+      host.pumpBuild();
+      expect(builds, 2, reason: 'a write to the retired signal is stale');
+      expect(first!.disposed, isTrue);
+
+      host.dispose();
+      expect(unwatched, <int>[1, 1], reason: 'each unsubscribed once');
+    });
+
     test('a replaced computed can still evaluate before deferred dispose', () {
       final host = TestElementHost();
       addTearDown(host.dispose);

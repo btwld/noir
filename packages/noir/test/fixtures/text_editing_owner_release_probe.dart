@@ -43,11 +43,16 @@ void _focusedOwnerRejectsReentrantInvalidation() {
     }
   });
   final focusNode = FocusNode();
-  final host = TestElementHost()
-    ..mount(TextInput(controller: controller, focusNode: focusNode));
+  late final TestElementHost host;
 
+  // The widget's controller listener belongs to the zone that mounted it,
+  // so that zone receives the failure.
   Object? reported;
-  runZonedGuarded(focusNode.requestFocus, (error, _) => reported = error);
+  runZonedGuarded(() {
+    host = TestElementHost()
+      ..mount(TextInput(controller: controller, focusNode: focusNode));
+    focusNode.requestFocus();
+  }, (error, _) => reported = error);
   if (reported is! StateError || controller.selection.extentOffset != 99) {
     throw StateError(
       'owner-reentrant did not fail before focused rebuild: '

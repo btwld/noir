@@ -154,6 +154,30 @@ void main() {
     driver.dispose();
   });
 
+  test('TabSelect paints nothing outside a narrow or empty box', () {
+    for (final tabWidth in <int?>[4, null]) {
+      for (final (width, height) in [(5, 0), (0, 3), (1, 3), (2, 3), (3, 3)]) {
+        expect(
+          _spillOutside(width: width, height: height, tabWidth: tabWidth),
+          isEmpty,
+          reason: '$width x $height box, tabWidth $tabWidth',
+        );
+      }
+    }
+  });
+
+  test('TabSelect keeps tab row, underline, and description in its box', () {
+    for (final tabWidth in <int?>[4, null]) {
+      for (final height in [1, 2]) {
+        expect(
+          _spillOutside(width: 9, height: height, tabWidth: tabWidth),
+          isEmpty,
+          reason: 'height $height, tabWidth $tabWidth',
+        );
+      }
+    }
+  });
+
   test('TabSelect can preserve existing focus on pointer selection', () async {
     final focusNode = FocusNode();
     final selections = <int>[];
@@ -183,4 +207,60 @@ void main() {
     driver.dispose();
     focusNode.dispose();
   });
+}
+
+/// Paints a [TabSelect] into a [width] x [height] box at (2, 1) over a field
+/// of `#` and returns every cell outside that box that is no longer `#`.
+List<String> _spillOutside({
+  required int width,
+  required int height,
+  required int? tabWidth,
+  int selectedIndex = 2,
+}) {
+  const fieldWidth = 14;
+  const fieldHeight = 6;
+  final capture = BufferCapture(width: fieldWidth, height: fieldHeight);
+  try {
+    final frame = capture.capture(
+      SizedBox(
+        width: fieldWidth,
+        height: fieldHeight,
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                for (var row = 0; row < fieldHeight; row++)
+                  const Text('##############'),
+              ],
+            ),
+            Positioned(
+              left: 2,
+              top: 1,
+              width: width,
+              height: height,
+              child: TabSelect<String>(
+                options: const [
+                  SelectOption(name: 'Alpha', description: 'first tab'),
+                  SelectOption(name: 'Beta', description: 'second tab'),
+                  SelectOption(name: 'Gamma', description: 'third tab'),
+                  SelectOption(name: 'Delta', description: 'fourth tab'),
+                ],
+                selectedIndex: selectedIndex,
+                tabWidth: tabWidth,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return [
+      for (var y = 0; y < fieldHeight; y++)
+        for (var x = 0; x < fieldWidth; x++)
+          if ((x < 2 || x >= 2 + width || y < 1 || y >= 1 + height) &&
+              frame.getChar(x, y) != '#')
+            '($x,$y)=${frame.getChar(x, y)}',
+    ];
+  } finally {
+    capture.dispose();
+  }
 }

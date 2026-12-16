@@ -4,6 +4,7 @@ import 'package:noir/src/rendering/stack.dart';
 import 'package:noir/src/rendering/wrap.dart';
 import 'package:test/test.dart';
 
+import '../helpers/buffer_capture.dart';
 import '../helpers/test_element_host.dart';
 
 void main() {
@@ -183,6 +184,74 @@ void main() {
     vertical.layout(const BoxConstraints.tight(width: 4, height: 2));
 
     expect(verticalChildren[1].x, 2);
+  });
+
+  group('Wrap paints only inside its own bounds', () {
+    late BufferCapture capture;
+
+    setUp(() {
+      capture = BufferCapture(width: 8, height: 5);
+    });
+
+    tearDown(() {
+      capture.dispose();
+    });
+
+    test('runs past a constrained height are clipped', () {
+      final frame = capture.capture(
+        const Padding(
+          padding: EdgeInsets.only(left: 1, top: 1),
+          child: SizedBox(
+            width: 4,
+            height: 2,
+            child: Wrap(children: [Text('AAAA'), Text('BBBB'), Text('CCCC')]),
+          ),
+        ),
+      );
+
+      expect(
+        frame.getRegion(0, 0, 8, 5),
+        ['        ', ' AAAA   ', ' BBBB   ', '        ', '        '].join('\n'),
+      );
+    });
+
+    test('vertical runs past a constrained width are clipped', () {
+      final frame = capture.capture(
+        const Padding(
+          padding: EdgeInsets.only(left: 1, top: 1),
+          child: SizedBox(
+            width: 2,
+            height: 2,
+            child: Wrap(
+              direction: Axis.vertical,
+              children: [
+                Text('A'),
+                Text('B'),
+                Text('C'),
+                Text('D'),
+                Text('E'),
+                Text('F'),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        frame.getRegion(0, 0, 8, 4),
+        ['        ', ' AC     ', ' BD     ', '        '].join('\n'),
+      );
+    });
+
+    test('the clip is the Wrap rect at its paint offset', () {
+      final wrap = RenderWrap(children: [_FixedBox(3, 1), _FixedBox(3, 1)])
+        ..layout(const BoxConstraints.tight(width: 4, height: 1));
+      final canvas = _RecordingCanvas();
+
+      wrap.paint(PaintingContext(canvas), const Offset(2, 3));
+
+      expect(canvas.clip, const Rect.fromLTWH(2, 3, 4, 1));
+    });
   });
 
   test('Stack clips paint and hit-tests positioned children locally', () {

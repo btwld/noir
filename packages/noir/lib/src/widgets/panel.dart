@@ -20,9 +20,13 @@ import 'theme.dart';
 /// keyboard ownership does not rely on color. The caller remains responsible
 /// for focus and passes the resulting state here.
 ///
+/// An unfocused title is drawn in [ThemeData.textMuted] rather than the
+/// border's color: a quiet border is too faint to read as text, and the
+/// title is text.
+///
 /// Omitted colors resolve from the nearest [Theme]. An explicit [color] or
 /// [borderColor] takes precedence over that palette; [borderColor] applies in
-/// both focus states.
+/// both focus states, to the title as well as the border.
 class Panel extends StatelessWidget {
   /// Creates themed panel chrome around [child].
   const Panel({
@@ -71,13 +75,21 @@ class Panel extends StatelessWidget {
       (null, false) => null,
     };
     final chrome = borderColor ?? (focused ? theme.accent : theme.border);
+    // The quiet border color is too faint for text, so an unfocused title
+    // takes the muted text color. A focused title and a caller's border
+    // color keep the title in the border's color.
+    final titleColor = borderColor == null && !focused ? theme.textMuted : null;
 
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
         color: color ?? theme.surfaceVariant,
-        border: Border.all(color: chrome, title: borderTitle),
+        border: Border.all(
+          color: chrome,
+          title: borderTitle,
+          titleColor: titleColor,
+        ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 1),
       child: child,

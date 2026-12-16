@@ -191,6 +191,9 @@ class MarkdownView extends StatefulWidget {
   final bool embedded;
 
   /// Whether textual blocks and fenced code allow selection.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Selected text foreground override.
@@ -231,12 +234,27 @@ final class _MarkdownViewState extends State<MarkdownView>
   @override
   void didUpdateWidget(MarkdownView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
-    if (widget.markdown != oldWidget.markdown) {
-      _nodes = _parseMarkdown(widget.markdown);
+    syncFocusNode();
+    final replaced = widget.markdown != oldWidget.markdown;
+    final previousNodes = _nodes;
+    if (replaced) _nodes = _parseMarkdown(widget.markdown);
+    // A selection or drag that began in the replaced document ends with it,
+    // even when the source only grew: appended source can restyle the blocks
+    // before it, as an underline turns a paragraph into a heading. A view
+    // that stops being selectable ends both too.
+    if (replaced || !widget.selectable) {
+      _dragging = false;
       if (_selection != null) {
         _selection = null;
-        widget.onSelectionChanged?.call(null);
+        try {
+          widget.onSelectionChanged?.call(null);
+        } on Object {
+          // The update is rejected and the previous widget stays, so the view
+          // keeps that widget's document. The selection stays ended, as the
+          // listener was told.
+          _nodes = previousNodes;
+          rethrow;
+        }
       }
     }
   }

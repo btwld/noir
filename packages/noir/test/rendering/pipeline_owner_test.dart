@@ -90,6 +90,73 @@ void main() {
     expect(root.debugNeedsPaint, isFalse);
   });
 
+  test('a paint request raised during paint survives for the next frame', () {
+    var visualUpdates = 0;
+    final owner = PipelineOwner(onNeedVisualUpdate: () => visualUpdates++);
+    final child = _ProbeRenderBox();
+    final root = _SequenceParentProbe()
+      ..adoptChild(child)
+      ..attach(owner);
+    const constraints = BoxConstraints.tight(width: 10, height: 4);
+    owner.flushLayout(root, constraints);
+    final updatesBeforePaint = visualUpdates;
+
+    final painted = owner.flushPaint(root, (_) => child.markNeedsPaint());
+
+    expect(painted, isTrue);
+    expect(child.debugNeedsPaint, isTrue);
+    expect(owner.debugNeedsPaint, isTrue);
+    expect(
+      visualUpdates,
+      updatesBeforePaint + 1,
+      reason: 'the mid-paint request must ask for another frame',
+    );
+
+    var paintCount = 0;
+    expect(owner.flushPaint(root, (_) => paintCount++), isTrue);
+    expect(paintCount, 1);
+    expect(child.debugNeedsPaint, isFalse);
+    expect(owner.debugNeedsPaint, isFalse);
+  });
+
+  test('a root repainting itself during paint is painted again', () {
+    var visualUpdates = 0;
+    final owner = PipelineOwner(onNeedVisualUpdate: () => visualUpdates++);
+    final root = _ProbeRenderBox()..attach(owner);
+    owner.flushLayout(root, const BoxConstraints.tight(width: 10, height: 4));
+    final updatesBeforePaint = visualUpdates;
+
+    owner.flushPaint(root, (painting) => painting.markNeedsPaint());
+
+    expect(root.debugNeedsPaint, isTrue);
+    expect(owner.debugNeedsPaint, isTrue);
+    expect(visualUpdates, updatesBeforePaint + 1);
+  });
+
+  test('a failed paint leaves the tree dirty for the next frame', () {
+    final owner = PipelineOwner();
+    final child = _ProbeRenderBox();
+    final root = _SequenceParentProbe()
+      ..adoptChild(child)
+      ..attach(owner);
+    owner.flushLayout(root, const BoxConstraints.tight(width: 10, height: 4));
+    final failure = StateError('paint failed');
+
+    expect(
+      () => owner.flushPaint(root, (_) => throw failure),
+      throwsA(same(failure)),
+    );
+
+    expect(root.debugNeedsPaint, isTrue);
+    expect(owner.debugNeedsPaint, isTrue);
+    var paintCount = 0;
+    expect(owner.flushPaint(root, (_) => paintCount++), isTrue);
+    expect(paintCount, 1);
+    expect(root.debugNeedsPaint, isFalse);
+    expect(child.debugNeedsPaint, isFalse);
+    expect(owner.debugNeedsPaint, isFalse);
+  });
+
   test(
     'a layout request raised during layout is honoured in the same flush',
     () {
@@ -324,6 +391,22 @@ void main() {
     expect(foreign.debugNeedsPaint, dirty);
     expect(ownerB.debugNeedsPaint, isFalse);
   });
+
+  test(
+    'scheduleLayout rejects a foreign node before disposed-owner return',
+    () {
+      final ownerA = PipelineOwner();
+      final ownerB = PipelineOwner()..dispose();
+      final foreign = _ProbeRenderBox()..attach(ownerA);
+      final dirty = foreign.debugNeedsLayout;
+
+      expect(() => ownerB.scheduleLayout(foreign), throwsStateError);
+
+      expect(foreign.pipelineOwner, same(ownerA));
+      expect(foreign.debugNeedsLayout, dirty);
+      expect(ownerB.debugNeedsLayout, isFalse);
+    },
+  );
 
   test('attach rejects a foreign owner without changing either owner', () {
     var updatesA = 0;
@@ -563,8 +646,19 @@ void main() {
         trackColor: Color.black,
       );
       final root = _AttachHookProbe()..adoptChild(scroll);
+      Object? reportedError;
+      // The scroll box starts listening to its controller when it attaches,
+      // and a listener reports its failure to the zone it registered in.
+      final registrationZone = Zone.current.fork(
+        specification: ZoneSpecification(
+          handleUncaughtError: (self, parent, zone, error, stackTrace) =>
+              reportedError = error,
+        ),
+      );
 
-      expect(() => root.attach(owner), throwsA(same(visualError)));
+      registrationZone.run(
+        () => expect(() => root.attach(owner), throwsA(same(visualError))),
+      );
 
       expect(root.pipelineOwner, same(owner));
       expect(scroll.pipelineOwner, same(owner));
@@ -579,11 +673,7 @@ void main() {
         ..flushLayout(root, const BoxConstraints.tight(width: 10, height: 4))
         ..flushPaint(root, (_) {});
 
-      Object? reportedError;
-      runZonedGuarded(
-        () => controller.updateMaxScrollExtent(10),
-        (error, _) => reportedError = error,
-      );
+      controller.updateMaxScrollExtent(10);
       expect(reportedError, same(visualError));
       expect(scroll.debugNeedsLayout, isFalse);
       expect(scroll.debugNeedsPaint, isTrue);

@@ -496,6 +496,95 @@ void main() {
       controller.dispose();
     }
   });
+
+  test('a short parent bounds the option list under the field', () async {
+    final controller = TextEditingController(text: 'opt');
+    final app = createTuiTestApp(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 3,
+            child: Autocomplete<String>(
+              controller: controller,
+              options: [for (var i = 0; i < 8; i++) 'opt$i'],
+              status: AutocompleteStatus.ready,
+              autofocus: true,
+              showScrollIndicator: true,
+              optionBuilder: _optionBuilder,
+              onChanged: (_) {},
+              onSelected: (_) {},
+              onDismiss: () {},
+            ),
+          ),
+          const Text('below'),
+        ],
+      ),
+      width: 12,
+      height: 5,
+    );
+
+    try {
+      await _settle(app);
+      app.mockInput.pressTab();
+      await _settle(app);
+      for (var i = 0; i < 3; i++) {
+        app.mockInput.pressArrow(ArrowDirection.down);
+        await _settle(app);
+      }
+      final frame = app.captureFrame();
+      final lines = frame.toLines();
+      // Five option rows do not fit under the field in three rows, so the
+      // list takes the two that remain and its window follows the highlight.
+      expect(lines[0], startsWith('opt'));
+      expect(lines[2], contains('opt3'));
+      expect(frame.getChar(11, 2), '▼');
+      expect(lines[3].trim(), 'below');
+    } finally {
+      app.dispose();
+      controller.dispose();
+    }
+  });
+
+  for (final inPlace in [false, true]) {
+    test('selecting the last option while the caller clears options '
+        '${inPlace ? 'in place' : 'by replacing them'}', () async {
+      // Selection moves focus back to the field, so the option list rebuilds
+      // in the same frame the caller drops every option.
+      final controller = TextEditingController(text: 'o');
+      final key = GlobalKey<_AutocompleteHarnessState>();
+      final app = createTuiTestApp(
+        _AutocompleteHarness(
+          key: key,
+          controller: controller,
+          initialStatus: AutocompleteStatus.ready,
+          initialOptions: ['one', 'two', 'three'],
+          autofocus: true,
+          clearOptionsOnSelect: inPlace
+              ? _ClearOptions.inPlace
+              : _ClearOptions.replace,
+        ),
+        width: 16,
+        height: 6,
+      );
+      try {
+        await _settle(app);
+        app.mockInput.pressTab();
+        await _settle(app);
+        app.mockInput
+          ..pressArrow(ArrowDirection.down)
+          ..pressArrow(ArrowDirection.down);
+        await _settle(app);
+        app.mockInput.pressEnter();
+        await _settle(app);
+        expect(key.currentState!.selected, ['three']);
+        expect(app.captureFrame().toText(), isNot(contains('one')));
+      } finally {
+        app.dispose();
+        controller.dispose();
+      }
+    });
+  }
 }
 
 Widget _optionBuilder(BuildContext context, String option, bool highlighted) =>
@@ -509,6 +598,9 @@ Widget _optionBuilder(BuildContext context, String option, bool highlighted) =>
       ),
     );
 
+/// How the harness drops its options when one is selected.
+enum _ClearOptions { replace, inPlace }
+
 class _AutocompleteHarness extends StatefulWidget {
   const _AutocompleteHarness({
     required this.controller,
@@ -521,6 +613,7 @@ class _AutocompleteHarness extends StatefulWidget {
     this.loadingBuilder,
     this.emptyBuilder,
     this.errorBuilder,
+    this.clearOptionsOnSelect,
   });
 
   final TextEditingController controller;
@@ -532,6 +625,7 @@ class _AutocompleteHarness extends StatefulWidget {
   final WidgetBuilder? loadingBuilder;
   final WidgetBuilder? emptyBuilder;
   final WidgetBuilder? errorBuilder;
+  final _ClearOptions? clearOptionsOnSelect;
 
   @override
   State<_AutocompleteHarness> createState() => _AutocompleteHarnessState();
@@ -580,7 +674,17 @@ class _AutocompleteHarnessState extends State<_AutocompleteHarness> {
     onSelected: (option) {
       selected.add(option);
       controller.text = option;
-      setState(() => status = AutocompleteStatus.idle);
+      setState(() {
+        status = AutocompleteStatus.idle;
+        switch (widget.clearOptionsOnSelect) {
+          case _ClearOptions.replace:
+            options = const [];
+          case _ClearOptions.inPlace:
+            options.clear();
+          case null:
+            break;
+        }
+      });
     },
     onDismiss: () {
       dismisses++;

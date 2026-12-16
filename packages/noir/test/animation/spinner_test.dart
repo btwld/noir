@@ -3,9 +3,26 @@ import 'package:noir/noir_low_level.dart';
 import 'package:test/test.dart';
 
 import '../helpers/buffer_capture.dart';
+import '../helpers/test_element_host.dart';
 
 void main() {
   group('Spinner', () {
+    test('renders a two-cell custom frame with autoFlush accepted', () {
+      final renderer = Renderer.create(2, 1, testing: true);
+      addTearDown(renderer.dispose);
+      final host = TestElementHost(renderer: renderer);
+      addTearDown(host.dispose);
+
+      host.mount(const Spinner(frames: ['..']));
+      host.pumpFrame(buffer: renderer.nextBuffer);
+      renderer.render(autoFlush: true);
+
+      expect(
+        CapturedBuffer.fromBuffer(renderer.debugCurrentBuffer),
+        BufferMatchers.containsText('..'),
+      );
+    });
+
     test(
       'nonpositive intervals are rejected before a repeating run starts',
       () {
@@ -143,6 +160,150 @@ void main() {
       );
     });
 
+    test('a rejected mount surfaces its ArgumentError through cleanup', () {
+      // A caller that unmounts in `finally` must still see the primary
+      // failure, not a secondary error from disposing a controller that the
+      // failed initState never created.
+      final owner = BuildOwner()..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final element = const Spinner(frames: []).createElement();
+      expect(() {
+        try {
+          element.mount(null, owner);
+        } finally {
+          element.unmount();
+        }
+      }, throwsArgumentError);
+    });
+
+    test('a caller mutating its frame list cannot change the spinner', () {
+      final owner = BuildOwner()..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final frames = ['a', 'b', 'c', 'd'];
+      final element = Spinner(
+        frames: frames,
+        interval: const Duration(milliseconds: 100),
+      ).createElement()..mount(null, owner);
+      addTearDown(element.unmount);
+      String frame() => (element.children.single.widget as Text).data!;
+
+      frames
+        ..clear()
+        ..add('wide 中');
+      owner.handleBeginFrame(Duration.zero);
+      owner.handleBeginFrame(const Duration(milliseconds: 100));
+      owner.buildScope();
+      expect(frame(), 'b');
+      owner.handleBeginFrame(const Duration(milliseconds: 300));
+      owner.buildScope();
+      expect(frame(), 'd');
+    });
+
+    test('a rejected frame update leaves the running spinner intact', () {
+      final tickers = _CountingTickerScheduler();
+      final owner = BuildOwner(tickerScheduler: tickers)
+        ..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final element = const Spinner(
+        interval: Duration(milliseconds: 100),
+        frames: SpinnerFrames.line,
+      ).createElement()..mount(null, owner);
+      addTearDown(element.unmount);
+      String frame() => (element.children.single.widget as Text).data!;
+      owner.handleBeginFrame(Duration.zero);
+
+      for (final invalid in <Spinner>[
+        const Spinner(frames: [], interval: Duration(milliseconds: 100)),
+        const Spinner(frames: ['|'], interval: Duration.zero),
+      ]) {
+        expect(() => element.update(invalid), throwsArgumentError);
+      }
+
+      // The ticker keeps driving the last valid configuration.
+      owner.handleBeginFrame(const Duration(milliseconds: 100));
+      owner.buildScope();
+      expect(frame(), SpinnerFrames.line[1]);
+      owner.handleBeginFrame(const Duration(milliseconds: 300));
+      owner.buildScope();
+      expect(frame(), SpinnerFrames.line[3]);
+      expect(tickers.created, 1);
+    });
+
+    test('a new interval retimes the running spinner on its one ticker', () {
+      final tickers = _CountingTickerScheduler();
+      final owner = BuildOwner(tickerScheduler: tickers)
+        ..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final element = const Spinner(
+        interval: Duration(milliseconds: 100),
+        frames: SpinnerFrames.line,
+      ).createElement()..mount(null, owner);
+      addTearDown(element.unmount);
+      String frame() => (element.children.single.widget as Text).data!;
+      owner.handleBeginFrame(Duration.zero);
+      owner.handleBeginFrame(const Duration(milliseconds: 100));
+      owner.buildScope();
+      expect(frame(), SpinnerFrames.line[1]);
+
+      element.update(
+        const Spinner(
+          interval: Duration(seconds: 1),
+          frames: SpinnerFrames.line,
+        ),
+      );
+      owner.handleBeginFrame(const Duration(milliseconds: 101));
+      owner.buildScope();
+      expect(frame(), SpinnerFrames.line[1], reason: 'no jump on retime');
+
+      // At the old pace this would be two frames later; at the new one it is
+      // still the same frame until a full second has passed.
+      owner.handleBeginFrame(const Duration(milliseconds: 300));
+      owner.buildScope();
+      expect(frame(), SpinnerFrames.line[1]);
+      owner.handleBeginFrame(const Duration(milliseconds: 1102));
+      owner.buildScope();
+      expect(frame(), SpinnerFrames.line[2]);
+      expect(tickers.created, 1);
+    });
+
+    test('a new frame count keeps one interval per frame', () {
+      final tickers = _CountingTickerScheduler();
+      final owner = BuildOwner(tickerScheduler: tickers)
+        ..setFrameCallback(() {});
+      addTearDown(owner.dispose);
+      final element = const Spinner(
+        interval: Duration(milliseconds: 100),
+        frames: ['a', 'b'],
+      ).createElement()..mount(null, owner);
+      addTearDown(element.unmount);
+      String frame() => (element.children.single.widget as Text).data!;
+      owner.handleBeginFrame(Duration.zero);
+
+      element.update(
+        const Spinner(
+          interval: Duration(milliseconds: 100),
+          frames: ['1', '2', '3', '4', '5'],
+        ),
+      );
+      owner.handleBeginFrame(const Duration(milliseconds: 1));
+      owner.buildScope();
+      expect(frame(), '1');
+
+      // Five frames at 100ms each: a two-frame pace would already have
+      // wrapped back to the first glyph by the third step.
+      for (var step = 1; step < 5; step++) {
+        owner.handleBeginFrame(Duration(milliseconds: 100 * step + 2));
+        owner.buildScope();
+        expect(frame(), '${step + 1}', reason: 'step $step');
+      }
+      owner.handleBeginFrame(const Duration(milliseconds: 502));
+      owner.buildScope();
+      owner.handleBeginFrame(const Duration(milliseconds: 503));
+      owner.buildScope();
+      expect(frame(), '1');
+      expect(tickers.created, 1);
+    });
+
     test('the glyph takes its color from the theme accent', () {
       final capture = BufferCapture(width: 4, height: 1);
       try {
@@ -159,4 +320,23 @@ void main() {
       }
     });
   });
+}
+
+/// Counts the tickers a spinner asks for, to prove updates reuse one.
+final class _CountingTickerScheduler extends TickerScheduler {
+  int created = 0;
+
+  @override
+  Ticker createTicker(
+    TickerCallback onTick, {
+    String? debugLabel,
+    void Function(Ticker)? onDispose,
+  }) {
+    created++;
+    return super.createTicker(
+      onTick,
+      debugLabel: debugLabel,
+      onDispose: onDispose,
+    );
+  }
 }

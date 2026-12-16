@@ -13,7 +13,16 @@ enum TextOverflow {
   /// Clip overflowing text.
   clip,
 
-  /// Paint an ellipsis when text overflows.
+  /// End every painted line that cannot show all of its text with `...`.
+  ///
+  /// A line wider than its box keeps the longest run of whole graphemes that
+  /// leaves room for the ellipsis, then the ellipsis; a wide grapheme that
+  /// would straddle the cut is dropped, leaving a blank cell instead of half
+  /// a glyph. When `maxLines` or the box height hides later lines, the last
+  /// visible line ends with the ellipsis right after its text. A box narrower
+  /// than three cells shows one dot per cell. Lines that fit are painted as
+  /// with [clip], and the ellipsis takes the style of the text kept before
+  /// it.
   ellipsis,
 }
 

@@ -87,8 +87,9 @@ Future<VmService?> _connect(
   bool Function() stopping,
   File logFile,
 ) async {
-  final deadline = DateTime.now().add(_connectTimeout);
-  while (!stopping() && DateTime.now().isBefore(deadline)) {
+  // A monotonic clock, so a wall-clock change cannot stretch or cut the wait.
+  final elapsed = Stopwatch()..start();
+  while (!stopping() && elapsed.elapsed < _connectTimeout) {
     final uri = _readServiceUri(serviceInfo);
     if (uri != null) {
       final service = await vmServiceConnectUri(

@@ -2,17 +2,13 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+// test/rendering/paragraph_max_lines_test.dart holds how RenderParagraph
+// treats maxLines: null is unlimited, a non-positive value is rejected by the
+// constructor and the setter before anything is stored, and an equal valid
+// value is a no-op.
 void main() {
-  final paragraph = File('lib/src/rendering/paragraph.dart').readAsStringSync();
   final text = File('lib/src/widgets/text.dart').readAsStringSync();
   final rich = File('lib/src/widgets/rich_text.dart').readAsStringSync();
-
-  test('no non-positive-as-unlimited maxLines branch remains', () {
-    expect(paragraph, isNot(contains('_maxLines! <= 0')));
-    expect(paragraph, isNot(contains('_maxLines <= 0')));
-    expect(paragraph, contains('_maxLines ?? layout.lineCount'));
-    expect(paragraph, contains('_validatedMaxLines'));
-  });
 
   test('widgets assert positive-or-null maxLines', () {
     expect(text, contains('maxLines == null || maxLines > 0'));
@@ -29,12 +25,5 @@ void main() {
       expect(maxLinesAssign, greaterThan(0));
       expect(textAssign, greaterThan(maxLinesAssign));
     }
-  });
-
-  test('validation precedes storage in constructor and setter', () {
-    expect(paragraph, contains('_maxLines = _validatedMaxLines(maxLines)'));
-    expect(paragraph, contains('final validated = _validatedMaxLines(value)'));
-    // Equality uses validated value, not the raw argument.
-    expect(paragraph, contains('if (_maxLines == validated)'));
   });
 }

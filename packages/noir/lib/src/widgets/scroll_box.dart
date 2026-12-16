@@ -214,7 +214,7 @@ class _ScrollBoxState extends State<ScrollBox>
   @override
   void didUpdateWidget(ScrollBox oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     if (oldWidget.controller != widget.controller) {
       final next = widget.controller ?? ScrollController();
       final nextOwned = widget.controller == null;

@@ -70,6 +70,9 @@ void useEffect(Effect effect, [List<Object?>? keys]) =>
     use<Object?>(_EffectHook(effect, keys));
 
 /// Creates and owns a [Disposable] value until [keys] change.
+///
+/// A value retired by a key change stays alive until the widgets built from
+/// the previous configuration have reconciled, and is disposed after that.
 T useDisposable<T extends Disposable>(
   T Function() create, [
   List<Object?> keys = const <Object?>[],
@@ -232,7 +235,9 @@ final class _DisposableHookState<T extends Disposable>
   @override
   void dispose() {
     try {
-      _value.dispose();
+      // Children built from the previous configuration may still hold the
+      // value, so release it only once they have reconciled.
+      deferDispose(_value.dispose);
     } finally {
       super.dispose();
     }

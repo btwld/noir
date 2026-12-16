@@ -53,9 +53,10 @@ class TickerScheduler {
 
   /// Ticks an active snapshot and requests another frame while work remains.
   ///
-  /// Callback failures are reported with their original stack traces to the
-  /// zone in which this frame dispatch began. One ticker cannot starve a
-  /// sibling or suppress the next frame while active work remains.
+  /// Each ticker's callback runs in the zone the ticker was created in, and
+  /// a failure is reported with its original stack trace to that zone. One
+  /// ticker cannot starve a sibling or suppress the next frame while active
+  /// work remains.
   void handleFrame(Duration timeStamp) {
     if (_activeTickers.isEmpty) {
       return;
@@ -63,14 +64,9 @@ class TickerScheduler {
 
     _isHandlingFrame = true;
     try {
-      final reportingZone = Zone.current;
       final tickers = List<Ticker>.from(_activeTickers);
       for (final ticker in tickers) {
-        try {
-          ticker._tick(timeStamp);
-        } on Object catch (error, stackTrace) {
-          reportingZone.handleUncaughtError(error, stackTrace);
-        }
+        ticker._zone.runUnaryGuarded(ticker._tick, timeStamp);
       }
     } finally {
       _isHandlingFrame = false;
@@ -97,6 +93,9 @@ class Ticker {
   }) : _onDispose = onDispose;
 
   final TickerCallback _callback;
+
+  /// The zone this ticker was created in, where its callback runs.
+  final Zone _zone = Zone.current;
   final TickerScheduler _scheduler;
   void Function(Ticker)? _onDispose;
 

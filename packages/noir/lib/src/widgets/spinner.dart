@@ -32,7 +32,7 @@ class SpinnerFrames {
   static const List<String> line = ['|', '/', '-', r'\'];
 }
 
-/// A one-cell animated glyph that reports ongoing work.
+/// An animation that cycles through frames to report ongoing work.
 ///
 /// The spinner drives an [AnimationController] over the frame index range and
 /// restarts it from the beginning on completion, because the controller has no
@@ -40,6 +40,11 @@ class SpinnerFrames {
 ///
 /// A spinner animates for as long as it is mounted. Remove it from the tree
 /// when the work finishes rather than trying to stop it in place.
+///
+/// An empty frame list or a non-positive [interval] throws an
+/// [ArgumentError] when the spinner mounts
+/// or updates, in every build mode. A rejected update leaves the running
+/// spinner on its last valid configuration.
 ///
 /// ```dart
 /// if (_loading) const Spinner()
@@ -57,6 +62,9 @@ class Spinner extends StatefulWidget {
   final Color? color;
 
   /// Glyphs cycled in order, each rendered for [interval].
+  ///
+  /// The spinner copies the list when it mounts or updates, so changing it
+  /// afterwards has no effect until a new widget is supplied.
   final List<String> frames;
 
   /// Time each frame stays on screen.
@@ -72,39 +80,31 @@ class _SpinnerState extends State<Spinner>
   // range and the frame index is derived from it, so neither a new `interval`
   // nor a different frame count can ever require a second controller — and
   // therefore a second ticker, which `SingleTickerProviderStateMixin` forbids.
-  late final AnimationController _controller;
+  // Null only when initState rejected the configuration before creating it.
+  AnimationController? _controller;
+
+  /// Validated snapshot of the frames being shown. Build reads this rather
+  /// than `widget.frames`, so neither a caller mutating its list nor a
+  /// rejected update can change what the running spinner paints.
+  late List<String> _frames;
+
+  /// Validated interval of the running configuration.
+  late Duration _interval;
 
   @override
   void initState() {
     super.initState();
-    _validateConfiguration();
-    _controller = AnimationController(vsync: this, duration: _runDuration)
+    _frames = _validatedFrames(widget.frames);
+    _interval = _validatedInterval(widget.interval);
+    final controller = AnimationController(vsync: this, duration: _runDuration)
       ..addListener(_handleTick)
       ..addStatusListener(_handleStatus);
-    _controller.forward(from: 0);
+    _controller = controller;
+    controller.forward(from: 0);
   }
 
   /// One full pass through every frame.
-  Duration get _runDuration => widget.interval * widget.frames.length;
-
-  /// Checked here rather than in a constructor assert: `List.isEmpty` is not
-  /// const-evaluable, and `const Spinner()` has to stay legal.
-  void _validateConfiguration() {
-    if (widget.frames.isEmpty) {
-      throw ArgumentError.value(
-        widget.frames,
-        'frames',
-        'must contain at least one glyph',
-      );
-    }
-    if (widget.interval <= Duration.zero) {
-      throw ArgumentError.value(
-        widget.interval,
-        'interval',
-        'must be positive',
-      );
-    }
-  }
+  Duration get _runDuration => _interval * _frames.length;
 
   void _handleTick() {
     if (mounted) setState(() {});
@@ -112,21 +112,38 @@ class _SpinnerState extends State<Spinner>
 
   void _handleStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && mounted) {
-      _controller.forward(from: 0);
+      _controller?.forward(from: 0);
+    }
+  }
+
+  /// Validates the new configuration completely before touching the running
+  /// one, then retimes the current pass from its current position when the
+  /// length of a pass changed, so each frame keeps lasting one [interval].
+  @override
+  void didUpdateWidget(Spinner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final frames = _validatedFrames(widget.frames);
+    final interval = _validatedInterval(widget.interval);
+    final previousRun = _runDuration;
+    _frames = frames;
+    _interval = interval;
+    final controller = _controller!;
+    final run = _runDuration;
+    if (run == previousRun) {
+      return;
+    }
+    controller.duration = run;
+    if (controller.isAnimating) {
+      controller.forward(from: controller.value);
     }
   }
 
   @override
-  void didUpdateWidget(Spinner oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _validateConfiguration();
-    _controller.duration = _runDuration;
-  }
-
-  @override
   void dispose() {
-    _controller
-      ..removeListener(_handleTick)
+    final controller = _controller;
+    _controller = null;
+    controller
+      ?..removeListener(_handleTick)
       ..removeStatusListener(_handleStatus)
       ..dispose();
     super.dispose();
@@ -134,13 +151,32 @@ class _SpinnerState extends State<Spinner>
 
   @override
   Widget build(BuildContext context) {
-    final index = (_controller.value * widget.frames.length).floor().clamp(
-      0,
-      widget.frames.length - 1,
-    );
+    final value = _controller?.value ?? 0;
+    final index = (value * _frames.length).floor().clamp(0, _frames.length - 1);
     return Text(
-      widget.frames[index],
+      _frames[index],
       style: TextStyle(color: widget.color ?? Theme.of(context).accent),
     );
   }
+}
+
+/// Checked when the state mounts or updates rather than in a constructor
+/// assert: list contents are not const-evaluable, `const Spinner()` has to
+/// stay legal, and release builds must reject the configuration too.
+List<String> _validatedFrames(List<String> frames) {
+  if (frames.isEmpty) {
+    throw ArgumentError.value(
+      frames,
+      'frames',
+      'must contain at least one glyph',
+    );
+  }
+  return List<String>.unmodifiable(frames);
+}
+
+Duration _validatedInterval(Duration interval) {
+  if (interval <= Duration.zero) {
+    throw ArgumentError.value(interval, 'interval', 'must be positive');
+  }
+  return interval;
 }

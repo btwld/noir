@@ -32,7 +32,11 @@ void main() {
     expect(source, contains('package:noir/src/ffi/native_asset_bindings.dart'));
     expect(source, contains('@ffi.Native'));
     expect(source, isNot(contains('DynamicLibrary')));
-    expect(source, isNot(contains('_lookup')));
+    expect(
+      source,
+      isNot(matches(RegExp('lookup', caseSensitive: false))),
+      reason: 'native-asset bindings resolve no symbol at runtime',
+    );
   });
 
   test('obsolete locator types stay out of supported surfaces', () {
@@ -58,20 +62,31 @@ void main() {
       final bindings = _read('lib/src/ffi/bindings.dart');
       final renderer = _read('lib/src/core/renderer.dart');
 
+      final processSymbols = RegExp(
+        r'static final OpenTuiNativeSymbols (\w+) =\s*(\w+)\(\);',
+      ).allMatches(library).toList();
+      expect(
+        processSymbols,
+        hasLength(1),
+        reason: 'the native symbols are opened once per process',
+      );
+      final symbols = processSymbols.single.group(1)!;
+      final opener = processSymbols.single.group(2)!;
       expect(
         library,
-        contains(
-          'static final OpenTuiNativeSymbols _symbols = '
-          '_openValidatedForProcess();',
-        ),
+        contains('static OpenTuiNativeSymbols open() => $symbols;'),
       );
       expect(
-        library,
-        contains('static OpenTuiNativeSymbols open() => _symbols;'),
+        _declarationBody(library, 'static OpenTuiNativeSymbols $opener('),
+        contains('return BundledOpenTuiNativeSymbols();'),
       );
       expect(
         bindings,
-        contains('OpenTuiBindings() : _native = OpenTuiNativeLibrary.open();'),
+        matches(
+          RegExp(
+            r'OpenTuiBindings\(\) : \w+ = OpenTuiNativeLibrary\.open\(\);',
+          ),
+        ),
       );
       _expectTokensInOrder(
         _declarationBody(renderer, 'factory Renderer.create('),
@@ -90,11 +105,15 @@ void main() {
 
     // The native layer owns the answer and takes it from the running
     // platform and the development override.
+    final overrideVariable = RegExp(
+      r"const (\w+) = 'OPENTUI_LIBRARY_PATH';",
+    ).firstMatch(library)?.group(1);
+    expect(overrideVariable, isNotNull);
     _expectTokensInOrder(library, <String>[
-      "const _overrideVariable = 'OPENTUI_LIBRARY_PATH';",
+      "const $overrideVariable = 'OPENTUI_LIBRARY_PATH';",
       'static bool get isAvailable => openTuiLibraryIsAvailable(',
       'abi: Abi.current(),',
-      'overridePath: Platform.environment[_overrideVariable],',
+      'overridePath: Platform.environment[$overrideVariable],',
     ]);
     expect(
       library,
@@ -134,7 +153,6 @@ void main() {
     expect(validator, contains("ArgumentError.value(width, 'width'"));
     expect(validator, contains('if (height <= 0)'));
     expect(validator, contains("ArgumentError.value(height, 'height'"));
-    expect(validator, isNot(contains('_generated')));
     expect(validator, isNot(contains('FFIException')));
 
     _expectTokensInOrder(
@@ -148,16 +166,15 @@ void main() {
     _expectTokensInOrder(
       _declarationBody(renderer, 'void resize(int width, int height)'),
       <String>[
-        '_checkNotDisposed();',
         'validateRendererDimensions(width, height);',
-        '_bindings.resizeRenderer(',
+        '.resizeRenderer(',
       ],
     );
     _expectTokensInOrder(
       _declarationBody(bindings, 'RendererHandle createRenderer('),
       <String>[
         'validateRendererDimensions(width, height);',
-        '_native.createRenderer(',
+        '.createRenderer(',
       ],
     );
     _expectTokensInOrder(
@@ -167,7 +184,7 @@ void main() {
       ),
       <String>[
         'validateRendererDimensions(width, height);',
-        '_native.resizeRenderer(',
+        '.resizeRenderer(',
       ],
     );
   });

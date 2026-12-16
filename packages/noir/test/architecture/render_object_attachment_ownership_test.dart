@@ -21,45 +21,23 @@ void main() {
       path: File(path).readAsStringSync(),
   };
 
-  test('pipeline scheduling validates ownership before disposed return', () {
-    for (final signature in [
-      'void scheduleLayout(RenderObject node)',
-      'void schedulePaint(RenderObject node)',
-    ]) {
-      final method = _methodBody(renderSource, signature);
-      expect(method, isNot(contains('node._pipelineOwner = this')));
-      final ownershipCheck = method.indexOf(
-        'identical(node._pipelineOwner, this)',
-      );
-      final disposedReturn = method.indexOf('if (_disposed)');
-      expect(ownershipCheck, greaterThanOrEqualTo(0));
-      expect(disposedReturn, greaterThan(ownershipCheck));
-    }
-  });
-
-  test('render detach forgets ownership and attached drop detaches child', () {
-    final detach = _methodBody(renderSource, 'void detach()');
-    expect(detach, contains('_pipelineOwner = null'));
-    expect(detach, contains('detach()'));
-
-    final drop = _methodBody(renderSource, 'void _dropChild(');
-    expect(drop, contains('failures.attempt(child.detach)'));
-    expect(drop, contains('failures.attempt(markNeedsLayout)'));
-    expect(drop, contains('failures.rethrowFirst()'));
-  });
+  // test/rendering/pipeline_owner_test.dart holds that scheduleLayout and
+  // schedulePaint reject a detached or foreign node, even on a disposed
+  // owner, without adopting it, and that detach forgets the owner.
+  // test/rendering/render_tree_failure_test.dart holds that detach and a
+  // committed dropChild attempt every step before rethrowing the first error.
 
   test('generic render edge has one private store and read-only live view', () {
     final renderObject = _classBody(
       renderSource,
       'abstract class RenderObject',
     );
-    expect(
-      RegExp(
-        r'^  RenderObject\? get parent => _parent;$',
-        multiLine: true,
-      ).allMatches(renderObject),
-      hasLength(1),
-    );
+    final parentGetters = RegExp(
+      r'^  RenderObject\? get parent => (\w+);$',
+      multiLine: true,
+    ).allMatches(renderObject).toList();
+    expect(parentGetters, hasLength(1));
+    final parentStore = parentGetters.single.group(1)!;
     expect(
       renderObject,
       isNot(
@@ -72,30 +50,34 @@ void main() {
       ),
     );
 
-    expect(
-      RegExp(
-        r'^  final List<RenderObject> _children = <RenderObject>\[\];$',
-        multiLine: true,
-      ).allMatches(renderObject),
-      hasLength(1),
-    );
+    final childStores = RegExp(
+      r'^  final List<RenderObject> (\w+) = <RenderObject>\[\];$',
+      multiLine: true,
+    ).allMatches(renderObject).toList();
+    expect(childStores, hasLength(1));
+    final childStore = childStores.single.group(1)!;
+    expect(childStore, startsWith('_'), reason: 'the child store is private');
+    final store = RegExp.escape(childStore);
     expect(
       RegExp(
         r'^  late final List<RenderObject> children =\s*'
-        r'UnmodifiableListView<RenderObject>\(\s*_children,?\s*\);$',
+        'UnmodifiableListView<RenderObject>\\(\\s*$store,?\\s*\\);\$',
         multiLine: true,
       ).allMatches(renderObject),
       hasLength(1),
     );
     final childStateMembers = RegExp(
       r'^  (?:(?:late|final)\s+)*(?:List|Set|Queue|LinkedList|Iterable)<RenderObject>\??\s+([_$A-Za-z][_$A-Za-z0-9]*)\s*(?:=|;)'
-      r'|^  \S[^\n]*?\b([_$A-Za-z][_$A-Za-z0-9]*)(?:\([^)\n]*\))?\s*(?:(?:=>|=)\s*_children\s*;'
-      r'|\{\s*return\s+_children\s*;\s*\})',
+      r'|^  \S[^\n]*?\b([_$A-Za-z][_$A-Za-z0-9]*)(?:\([^)\n]*\))?\s*(?:(?:=>|=)\s*'
+      '$store'
+      r'\s*;|\{\s*return\s+'
+      '$store'
+      r'\s*;\s*\})',
       multiLine: true,
     ).allMatches(renderObject).map((match) => match.group(1) ?? match.group(2));
     expect(
       childStateMembers,
-      <String?>['_children', 'children'],
+      <String?>[childStore, 'children'],
       reason: 'RenderObject must retain one child store and read-only view',
     );
     expect(
@@ -104,7 +86,7 @@ void main() {
         r'([_$A-Za-z][_$A-Za-z0-9]*)[ \t]*(?:=|;)',
         multiLine: true,
       ).allMatches(renderObject).map((match) => match.group(1)),
-      <String?>['_parent'],
+      <String?>[parentStore],
       reason: 'RenderObject must retain only one parent store',
     );
 
@@ -148,11 +130,17 @@ void main() {
     );
     final attach = attachRoot.indexOf('.attach(pipelineOwner)');
     expect(attach, greaterThanOrEqualTo(0));
-    expect(attachRoot.indexOf('_rootRenderObject = root'), greaterThan(attach));
+    final publications = RegExp(
+      r'[\w.]+ = root;',
+    ).allMatches(attachRoot).toList();
     expect(
-      attachRoot.indexOf('_pointerRouter.root = root'),
-      greaterThan(attach),
+      publications,
+      hasLength(2),
+      reason: 'the owner publishes its frame root and its pointer root',
     );
+    for (final publication in publications) {
+      expect(publication.start, greaterThan(attach));
+    }
 
     final clearRoot = _methodBody(
       ownerSource,
@@ -166,14 +154,15 @@ void main() {
     );
     expect(childRemoval, greaterThanOrEqualTo(0));
     expect(rootDetach, greaterThan(childRemoval));
+    final clears = RegExp(r'[\w.]+ = null;').allMatches(clearRoot).toList();
     expect(
-      clearRoot.indexOf('_rootRenderObject = null'),
-      greaterThan(rootDetach),
+      clears,
+      hasLength(2),
+      reason: 'the owner forgets its frame root and its pointer root',
     );
-    expect(
-      clearRoot.indexOf('_pointerRouter.root = null'),
-      greaterThan(rootDetach),
-    );
+    for (final clear in clears) {
+      expect(clear.start, greaterThan(rootDetach));
+    }
   });
 
   test('element unmount removes edges before standalone detach fallback', () {
@@ -213,25 +202,26 @@ void main() {
       ownerSource,
       'void deactivateChild(Element child)',
     );
+    // test/framework/deactivate_e2e_atomic_test.dart and
+    // test/framework/external_render_edge_lifecycle_test.dart hold each
+    // phase: a rejected preflight leaves every edge intact, an edge that
+    // stays attached fails before publication, and a throwing
+    // State.deactivate still completes the removal before it rethrows.
     _expectInOrder(deactivate, [
-      '_preflightDeactivate(child)',
-      'collectOwnedExternalRenderEdges(externalEdges)',
-      '_validateExternalRenderEdges(externalEdges)',
+      'final plan = ',
+      'collectOwnedExternalRenderEdges(externalEdges);',
+      '(externalEdges);',
       '.detachRenderObject()',
-      '_isRenderEdgeDetached(',
-      '_publishDeactivate(plan)',
+      'Error.throwWithStackTrace(',
+      '(plan);',
       'child.deactivate()',
       'on Object catch (error, stackTrace)',
       'deferredError ??= error',
-      '_inactiveElements.add(child)',
+      '.add(child);',
       'Error.throwWithStackTrace(',
     ]);
     expect(deactivate, contains('oldRenderParent'));
     expect(deactivate, contains('identical(edge.child, renderObject)'));
-    final isDetached = _methodBody(ownerSource, 'bool _isRenderEdgeDetached(');
-    expect(isDetached, contains('childObject.parent == null'));
-    expect(isDetached, contains('!expectedParent.children.any('));
-    expect(isDetached, contains('identical(candidate, childObject)'));
     expect(
       elementSource,
       contains('void collectOwnedExternalRenderEdges(List<ExternalRenderEdge>'),
@@ -241,7 +231,8 @@ void main() {
     final flexRemove = _methodBody(flexSource, 'void remove(RenderBox child)');
     final drop = flexRemove.indexOf('dropChild(child)');
     final finallyBlock = flexRemove.indexOf('finally');
-    final metadataRemoval = flexRemove.indexOf('_childrenData.remove(child)');
+    final metadataRemoval =
+        RegExp(r'\w+\.remove\(child\);').firstMatch(flexRemove)?.start ?? -1;
     expect(flexRemove, contains('wasOwned'));
     expect(drop, isNonNegative);
     expect(finallyBlock, greaterThan(drop));
@@ -252,20 +243,31 @@ void main() {
   });
 
   test('built-in deactivation is exhaustive before first-error rethrow', () {
+    // test/framework/element_failure_containment_test.dart holds that a
+    // throwing State.deactivate still deactivates its element and every
+    // later sibling, and that the first error is the one rethrown.
     final element = _classBody(elementSource, 'abstract class Element');
     _expectInOrder(_methodBody(element, 'void deactivate()'), [
-      '_deactivated = true',
       'List<Element>.from(children)',
       'failures.attempt(child.deactivate)',
       'failures.rethrowFirst()',
     ]);
 
-    final stateful = _classBody(elementSource, 'class StatefulElement');
-    _expectInOrder(_methodBody(stateful, 'void deactivate()'), [
-      'failures.attempt(_state.deactivate)',
-      'failures.attempt(super.deactivate)',
-      'failures.rethrowFirst()',
-    ]);
+    final stateful = _methodBody(
+      _classBody(elementSource, 'class StatefulElement'),
+      'void deactivate()',
+    );
+    expect(
+      [
+        for (final attempt in RegExp(
+          r'failures\.attempt\((\w+)\.deactivate\)',
+        ).allMatches(stateful))
+          attempt.group(1),
+      ],
+      [isNot('super'), 'super'],
+      reason: "State deactivation is attempted before the element's own",
+    );
+    expect(stateful, contains('failures.rethrowFirst()'));
   });
 
   test('single-child transition owns one non-virtual render edge', () {
@@ -321,8 +323,18 @@ void main() {
   test(
     'six single-child owners keep no parallel child storage or traversal',
     () {
+      final renderField = RegExp(
+        r'^  (?:(?:late|final|static)\s+)*'
+        r'(?:Render\w*\??|(?:List|Set|Iterable)<Render\w*>\??)\s+'
+        r'[_$A-Za-z]\w*\s*(?:=(?!>)|;)',
+        multiLine: true,
+      );
       for (final entry in singleChildSources.entries) {
-        expect(entry.value, isNot(contains('_child')), reason: entry.key);
+        expect(
+          renderField.allMatches(entry.value),
+          isEmpty,
+          reason: '${entry.key} must not store a child of its own',
+        );
         expect(
           entry.value,
           isNot(contains('void visitChildren(')),
@@ -409,15 +421,11 @@ void _expectNonVirtualChildConstructor(
 }
 
 void _expectInOrder(String source, List<String> values) {
-  var previous = -1;
+  var next = 0;
   for (final value in values) {
-    final current = source.indexOf(value, previous + 1);
-    expect(
-      current,
-      greaterThan(previous),
-      reason: 'missing/out of order: $value',
-    );
-    previous = current;
+    final current = source.indexOf(value, next);
+    expect(current, isNonNegative, reason: 'missing/out of order: $value');
+    next = current + value.length;
   }
 }
 

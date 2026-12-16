@@ -87,6 +87,80 @@ void main() {
       }
     }
   });
+  void mountExpectingRejection(Widget widget) {
+    final host = TestElementHost();
+    try {
+      host.mount(widget);
+    } finally {
+      try {
+        host.dispose();
+      } on Object {
+        // The expected rejection can leave the host partly mounted.
+      }
+    }
+  }
+
+  _expect<ArgumentError>('diff-view-split-column-width', () {
+    mountExpectingRejection(
+      DiffView(
+        document: const UnifiedDiffParser().parse(''),
+        mode: DiffViewMode.split,
+        splitColumnWidth: int.parse('0'),
+      ),
+    );
+  });
+  _expect<ArgumentError>('text-input-controller-and-value', () {
+    final controller = TextEditingController();
+    try {
+      mountExpectingRejection(
+        TextInput(controller: controller, value: 'typed'),
+      );
+    } finally {
+      controller.dispose();
+    }
+  });
+  // ListView's item builder takes the selected flag positionally.
+  // ignore: avoid_positional_boolean_parameters
+  Widget listItem(BuildContext context, int index, bool selected) =>
+      const SizedBox(width: 1, height: 1);
+  _expect<ArgumentError>('list-view-item-extent', () {
+    mountExpectingRejection(
+      ListView(
+        itemCount: 1,
+        height: 1,
+        itemExtent: int.parse('0'),
+        itemBuilder: listItem,
+      ),
+    );
+  });
+  _expect<ArgumentError>('list-view-item-count', () {
+    mountExpectingRejection(
+      ListView(itemCount: int.parse('-1'), height: 1, itemBuilder: listItem),
+    );
+  });
+  _expect<ArgumentError>('data-table-height', () {
+    mountExpectingRejection(
+      DataTable(
+        columns: const [DataColumn(label: 'a')],
+        rowCount: 0,
+        height: int.parse('1'),
+        cellBuilder: (context, row, column) => const SizedBox.shrink(),
+      ),
+    );
+  });
+  _expect<ArgumentError>('progress-bar-negative-width', () {
+    final host = TestElementHost();
+    final width = int.parse('-1');
+    try {
+      host.mount(ProgressBar(value: 0.5, width: width));
+    } finally {
+      try {
+        host.dispose();
+      } on Object {
+        // The expected build failure can leave the host partly mounted.
+      }
+    }
+  });
 }
 
 class _SingleTickerProbe extends StatefulWidget {

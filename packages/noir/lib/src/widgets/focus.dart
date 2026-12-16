@@ -97,7 +97,7 @@ class _FocusState extends State<Focus> with FocusNodeOwnerStateMixin<Focus> {
   @override
   void didUpdateWidget(Focus oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     if (identical(oldWidget.focusNode, widget.focusNode)) {
       focusNode
         ..canRequestFocus = widget.canRequestFocus

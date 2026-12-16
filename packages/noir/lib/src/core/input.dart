@@ -748,6 +748,7 @@ final class InputDispatcher {
   final _InputBuckets<CapabilityResponseHandler> _capabilityByPriority =
       _InputBuckets();
   VoidCallback? _afterEvent;
+  VoidCallback? _onHandlerFailure;
   Offset? _mousePosition;
 
   /// Last reported terminal cell, recorded before consumable event dispatch.
@@ -811,6 +812,13 @@ final class InputDispatcher {
     _afterEvent = callback;
   }
 
+  /// Set callback invoked when a handler throws, before the error escapes
+  /// dispatch. Used by the app binding to restore a terminal it owns when
+  /// nothing will catch the error.
+  void setHandlerFailure(VoidCallback? callback) {
+    _onHandlerFailure = callback;
+  }
+
   /// Dispatch [event] through [byPriority] high → low, stopping as soon as a
   /// handler consumes it. Schedules a frame via [_afterEvent] exactly once,
   /// unless [scheduleOnlyIfHandled] is set and no handler ran.
@@ -835,7 +843,12 @@ final class InputDispatcher {
         // callback. A snapshot preserves order, not canceled registrations.
         if (!registration.active) continue;
         handled = true;
-        registration.handler(event);
+        try {
+          registration.handler(event);
+        } on Object {
+          _onHandlerFailure?.call();
+          rethrow;
+        }
         if (event.isConsumed) {
           _afterEvent?.call();
           return;

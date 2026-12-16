@@ -19,6 +19,7 @@ import '../render/geometry.dart';
 import '../rendering/flex.dart';
 import 'container.dart';
 import 'focus_node_owner_mixin.dart';
+import 'layout_builder.dart';
 import 'list_view.dart';
 import 'overlay.dart' show WidgetBuilder;
 import 'row_column.dart';
@@ -136,6 +137,13 @@ class Autocomplete<T> extends StatefulWidget {
   final bool autofocus;
 
   /// Maximum number of ready option rows painted at once. Must be at least 1.
+  ///
+  /// A parent that bounds the height, such as a `SizedBox` or `Expanded`,
+  /// and is too short for this many rows under the field shrinks the list to
+  /// the rows that remain. A plain `Column` child is unbounded. A parent that
+  /// leaves no row under the field shows no option: Tab does not reach the
+  /// list, Enter in the field selects nothing, focus the list held returns to
+  /// the field, and the field keeps editing.
   final int maxOptionsHeight;
 
   /// Whether the ready list reserves a scroll-indicator gutter.
@@ -174,6 +182,13 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
   late bool _ownsOptionsFocusNode;
   var _highlightedIndex = 0;
 
+  /// Whether the last layout left a row for the options under the field.
+  ///
+  /// The list is built only then, so its focus node is attached, and so Tab
+  /// can reach it, only while an option is on screen. Selection from the
+  /// field checks this too, so nothing selects an option nobody can see.
+  var _optionsVisible = false;
+
   @override
   FocusNode? get widgetFocusNode => widget.focusNode;
 
@@ -201,9 +216,15 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
   void didUpdateWidget(Autocomplete<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     _validateConfiguration();
+    // Reject an options node before adopting either node: a rejected update
+    // keeps the previous widget, and its nodes with it.
+    final options = widget.optionsFocusNode;
+    if (options != null && !identical(options, _optionsFocusNode)) {
+      validateFocusNodeReplacementTarget(options, _optionsFocusNode, context);
+    }
     final optionsHadFocus = _optionsFocusNode.hasFocus;
-    syncFocusNode(oldWidget.focusNode);
-    _syncOptionsFocusNode(oldWidget.optionsFocusNode);
+    syncFocusNode();
+    _syncOptionsFocusNode();
 
     if (_isReady) {
       _highlightedIndex = oldWidget.status == AutocompleteStatus.ready
@@ -243,13 +264,16 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
     }
   }
 
-  void _syncOptionsFocusNode(FocusNode? oldWidgetNode) {
-    if (identical(oldWidgetNode, widget.optionsFocusNode)) {
+  // Compares with the node this state holds, as syncFocusNode does.
+  void _syncOptionsFocusNode() {
+    final supplied = widget.optionsFocusNode;
+    if (supplied == null
+        ? _ownsOptionsFocusNode
+        : identical(supplied, _optionsFocusNode)) {
       return;
     }
     final old = _optionsFocusNode;
     final oldOwned = _ownsOptionsFocusNode;
-    final supplied = widget.optionsFocusNode;
     if (supplied != null) {
       validateFocusNodeReplacementTarget(supplied, old, context);
     }
@@ -269,7 +293,12 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
 
   void _scheduleOptionsFocus() {
     scheduleMicrotask(() {
-      if (mounted && _isReady) _requestFocus(_optionsFocusNode);
+      if (!mounted) return;
+      if (_isReady && _optionsFocusNode.isAttached) {
+        _requestFocus(_optionsFocusNode);
+      } else {
+        _requestFocus(focusNode);
+      }
     });
   }
 
@@ -286,7 +315,10 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
   }
 
   KeyEventResult _select(int index) {
-    if (!_isReady || index < 0 || index >= widget.options.length) {
+    if (!_isReady ||
+        !_optionsVisible ||
+        index < 0 ||
+        index >= widget.options.length) {
       return KeyEventResult.ignored;
     }
     widget.onSelected(widget.options[index]);
@@ -313,26 +345,53 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
     ),
   );
 
-  Widget _buildPresentation(BuildContext context) => switch (widget.status) {
-    AutocompleteStatus.idle => const SizedBox.shrink(),
-    AutocompleteStatus.loading => _buildStatus(
-      context,
-      widget.loadingBuilder,
-      'Loading…',
-    ),
-    AutocompleteStatus.empty => _buildStatus(
-      context,
-      widget.emptyBuilder,
-      'No options.',
-    ),
-    AutocompleteStatus.error => _buildStatus(
-      context,
-      widget.errorBuilder,
-      'Options unavailable.',
-    ),
-    AutocompleteStatus.ready => ListView(
-      itemCount: widget.options.length,
-      height: math.min(widget.options.length, widget.maxOptionsHeight),
+  /// Option rows that fit under the field's row: [Autocomplete.maxOptionsHeight]
+  /// at most, fewer when the parent offers less.
+  int _optionRows(BoxConstraints constraints) {
+    final available = constraints.maxHeight;
+    if (available == null) return widget.maxOptionsHeight;
+    return math.max(0, math.min(widget.maxOptionsHeight, available - 1));
+  }
+
+  Widget _buildPresentation(BuildContext context, int optionRows) =>
+      switch (widget.status) {
+        AutocompleteStatus.idle => const SizedBox.shrink(),
+        AutocompleteStatus.loading => _buildStatus(
+          context,
+          widget.loadingBuilder,
+          'Loading…',
+        ),
+        AutocompleteStatus.empty => _buildStatus(
+          context,
+          widget.emptyBuilder,
+          'No options.',
+        ),
+        AutocompleteStatus.error => _buildStatus(
+          context,
+          widget.errorBuilder,
+          'Options unavailable.',
+        ),
+        AutocompleteStatus.ready => _buildOptions(optionRows),
+      };
+
+  Widget _buildOptions(int optionRows) {
+    _optionsVisible = optionRows > 0;
+    if (!_optionsVisible) {
+      // No row is left under the field. A list with nothing on screen
+      // would still take focus and select, so there is none, and focus it
+      // held goes back to the field, which keeps editing.
+      if (_optionsFocusNode.hasFocus) _scheduleFieldFocus();
+      return const SizedBox.shrink();
+    }
+    // The list can rebuild from its own state before the enclosing
+    // LayoutBuilder runs again during layout, still holding the count taken
+    // here. Its rows read this list, never a newer one from the caller, and
+    // a row the caller has since removed from it in place builds nothing.
+    final options = widget.options;
+    final optionBuilder = widget.optionBuilder;
+    return ListView(
+      itemCount: options.length,
+      height: math.min(optionRows, options.length),
       selectedIndex: _highlightedIndex,
       showScrollIndicator: widget.showScrollIndicator,
       backgroundColor: Color.transparent,
@@ -340,10 +399,11 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
       focusNode: _optionsFocusNode,
       onChanged: _setHighlighted,
       onSelect: _select,
-      itemBuilder: (context, index, selected) =>
-          widget.optionBuilder(context, widget.options[index], selected),
-    ),
-  };
+      itemBuilder: (context, index, selected) => index < options.length
+          ? optionBuilder(context, options[index], selected)
+          : const SizedBox.shrink(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -361,24 +421,38 @@ class _AutocompleteState<T> extends State<Autocomplete<T>>
                 (intent, context) => _dismiss(),
               ),
         },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextInput(
-              controller: widget.controller,
-              placeholder: widget.placeholder,
-              backgroundColor: widget.inputBackgroundColor,
-              focusNode: focusNode,
-              autofocus: widget.autofocus,
-              onChanged: widget.onChanged,
-              onSubmit: () => _select(_highlightedIndex),
-            ),
-            if (_hasPresentation)
-              Container(
-                color: widget.optionsBackgroundColor ?? palette.surfaceVariant,
-                child: _buildPresentation(context),
-              ),
-          ],
+        // The field keeps its row. A parent too short for
+        // [Autocomplete.maxOptionsHeight] rows under it bounds the option
+        // list to the rows that remain, so the highlight scrolls within
+        // rows that are actually shown.
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Set again by the option list, when it is built with a row.
+            _optionsVisible = false;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextInput(
+                  controller: widget.controller,
+                  placeholder: widget.placeholder,
+                  backgroundColor: widget.inputBackgroundColor,
+                  focusNode: focusNode,
+                  autofocus: widget.autofocus,
+                  onChanged: widget.onChanged,
+                  onSubmit: () => _select(_highlightedIndex),
+                ),
+                if (_hasPresentation)
+                  Container(
+                    color:
+                        widget.optionsBackgroundColor ?? palette.surfaceVariant,
+                    child: _buildPresentation(
+                      context,
+                      _optionRows(constraints),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

@@ -8,7 +8,10 @@ import '../core/color.dart';
 import '../core/grapheme_metrics.dart';
 import '../core/input.dart';
 import '../core/terminal_style.dart';
+import '../foundation/change_notifier.dart'
+    show validateChangeNotifierNotDisposed;
 import '../foundation/disposable.dart';
+import '../foundation/first_error.dart';
 import '../foundation/selected_text.dart';
 import '../foundation/text_selection.dart';
 import '../framework/build_context.dart';
@@ -439,6 +442,9 @@ class DiffView extends StatefulWidget {
   final bool wrap;
 
   /// Whether document text is selectable.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Whether source coordinates are shown in row prefixes.
@@ -491,12 +497,12 @@ class DiffView extends StatefulWidget {
 }
 
 final class _DiffViewState extends State<DiffView>
-    with FocusNodeOwnerStateMixin<DiffView> {
+    with
+        FocusNodeOwnerStateMixin<DiffView>,
+        HighlightedTextStateMixin<DiffView> {
   late ScrollController _scrollController;
   late bool _ownsScrollController;
   late _DiffPresentation _presentation;
-  List<StyledTextRange> _syntax = const <StyledTextRange>[];
-  int _highlightGeneration = 0;
   TextSelection? _selection;
   bool _dragging = false;
   int? _pendingHunk;
@@ -588,6 +594,7 @@ final class _DiffViewState extends State<DiffView>
 
   @override
   void initState() {
+    _validateSplitColumnWidth(widget.splitColumnWidth);
     super.initState();
     _scrollController = widget.scrollController ?? ScrollController();
     _ownsScrollController = widget.scrollController == null;
@@ -595,39 +602,100 @@ final class _DiffViewState extends State<DiffView>
     _presentation = _buildPresentation(widget);
     _resetHunkGeometry();
     widget.controller?._attach(_jumpToHunk);
-    _refreshHighlights();
+    _refreshHighlights(widget);
   }
 
   @override
   void didUpdateWidget(DiffView oldWidget) {
+    _validateSplitColumnWidth(widget.splitColumnWidth);
+    // A caller controller the view would adopt must still be live: rejected
+    // here, before the focus node or anything else changes, the update
+    // leaves the view on the controller it scrolls with.
+    final adopted = widget.scrollController;
+    if (adopted != null &&
+        !identical(adopted, _ownsScrollController ? null : _scrollController)) {
+      validateChangeNotifierNotDisposed(adopted, name: 'scrollController');
+    }
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     if ((widget.rowBuilder == null) != (oldWidget.rowBuilder == null)) {
       _retainFocusAcrossRendererChange();
     }
-    if (!identical(widget.scrollController, oldWidget.scrollController)) {
-      _scrollController.removeListener(_handleScrollMetricsChanged);
-      if (_ownsScrollController) _scrollController.dispose();
-      _scrollController = widget.scrollController ?? ScrollController();
-      _ownsScrollController = widget.scrollController == null;
-      _scrollController.addListener(_handleScrollMetricsChanged);
+    // The held controller, rather than the previous widget's, decides the
+    // swap, and an owned one is disposed only once the update is accepted:
+    // a rejected update restores it, still attached to the scroll box that
+    // was built with it.
+    final previousController = _scrollController;
+    final previouslyOwned = _ownsScrollController;
+    if (!identical(
+      previouslyOwned ? null : previousController,
+      widget.scrollController,
+    )) {
+      _swapScrollController(
+        widget.scrollController ?? ScrollController(),
+        owned: widget.scrollController == null,
+      );
     }
+    final previousPresentation = _presentation;
     final presentationChanged =
         !identical(widget.document, oldWidget.document) ||
         widget.mode != oldWidget.mode ||
         widget.showLineNumbers != oldWidget.showLineNumbers ||
         widget.splitColumnWidth != oldWidget.splitColumnWidth;
+    var survives = widget.selectable;
+    var highlightsRefreshed = false;
     if (presentationChanged) {
       _presentation = _buildPresentation(widget);
-      final selection = _selection;
-      if (selection != null && selection.end > _presentation.text.length) {
-        _selection = null;
-        widget.onSelectionChanged?.call(null);
-      }
-      _refreshHighlights();
+      survives &= selectionSurvivesReplacement(
+        previousPresentation.text,
+        _presentation.text,
+      );
+      _refreshHighlights(widget);
+      highlightsRefreshed = true;
     } else if (!identical(widget.highlighter, oldWidget.highlighter) ||
         widget.language != oldWidget.language) {
-      _refreshHighlights();
+      _refreshHighlights(widget);
+      highlightsRefreshed = true;
+    }
+    if (!survives) {
+      _dragging = false;
+      if (_selection != null) {
+        _selection = null;
+        try {
+          widget.onSelectionChanged?.call(null);
+        } on Object catch (error, stackTrace) {
+          // The update is rejected and the previous widget stays, so the view
+          // returns to that widget's document and scroll controller. The
+          // selection stays ended, as the listener was told. Each step is
+          // attempted, and the listener's failure is the one reported even
+          // when a step fails too.
+          rethrowAfterCleanup(error, stackTrace, [
+            () => _presentation = previousPresentation,
+            () {
+              if (identical(_scrollController, previousController)) return;
+              final rejected = _scrollController;
+              final rejectedOwned = _ownsScrollController;
+              // A caller controller disposed meanwhile cannot be listened to
+              // again; the view then keeps the rejected one until the next
+              // update replaces it.
+              _swapScrollController(previousController, owned: previouslyOwned);
+              if (rejectedOwned) rejected.dispose();
+            },
+            if (highlightsRefreshed)
+              () {
+                _restoring = oldWidget;
+                try {
+                  _refreshHighlights(oldWidget);
+                } finally {
+                  _restoring = null;
+                }
+              },
+          ]);
+        }
+      }
+    }
+    if (previouslyOwned && !identical(_scrollController, previousController)) {
+      previousController.dispose();
     }
     if (presentationChanged ||
         widget.wrap != oldWidget.wrap ||
@@ -648,44 +716,33 @@ final class _DiffViewState extends State<DiffView>
     super.dispose();
   }
 
-  void _refreshHighlights() {
-    final generation = ++_highlightGeneration;
-    _syntax = const <StyledTextRange>[];
-    FutureOr<List<StyledTextRange>> result;
-    try {
-      result = widget.highlighter.highlight(
-        _presentation.text,
-        language: widget.language,
-      );
-    } on Object catch (error, stackTrace) {
-      _highlightFailed(generation, error, stackTrace);
-      return;
-    }
-    if (result is Future<List<StyledTextRange>>) {
-      result.then(
-        (ranges) => _acceptHighlights(generation, ranges),
-        onError: (Object error, StackTrace stackTrace) =>
-            _highlightFailed(generation, error, stackTrace),
-      );
-    } else {
-      _acceptHighlights(generation, result);
-    }
-  }
+  @override
+  HighlightErrorCallback? get onHighlightError =>
+      (_restoring ?? widget).onHighlightError;
 
-  void _acceptHighlights(int generation, List<StyledTextRange> ranges) {
-    if (!mounted || generation != _highlightGeneration) return;
-    try {
-      final validated = validateStyledTextRanges(_presentation.text, ranges);
-      setState(() => _syntax = validated);
-    } on Object catch (error, stackTrace) {
-      _highlightFailed(generation, error, stackTrace);
-    }
-  }
+  /// The previous widget while a rejected update restores its highlights,
+  /// so a failure highlighting its document goes to its own handler.
+  DiffView? _restoring;
 
-  void _highlightFailed(int generation, Object error, StackTrace stackTrace) {
-    if (!mounted || generation != _highlightGeneration) return;
-    setState(() => _syntax = const <StyledTextRange>[]);
-    widget.onHighlightError?.call(error, stackTrace);
+  void _refreshHighlights(DiffView configuration) => refreshHighlights(
+    _presentation.text,
+    configuration.highlighter,
+    configuration.language,
+  );
+
+  /// Scrolls with [controller], which this state disposes later when
+  /// [owned]. The controller it replaces is left to the caller.
+  ///
+  /// [controller] is listened to first, so one that cannot be, such as a
+  /// disposed one, leaves the view on its current controller.
+  void _swapScrollController(
+    ScrollController controller, {
+    required bool owned,
+  }) {
+    controller.addListener(_handleScrollMetricsChanged);
+    _scrollController.removeListener(_handleScrollMetricsChanged);
+    _scrollController = controller;
+    _ownsScrollController = owned;
   }
 
   void _retainFocusAcrossRendererChange() {
@@ -775,7 +832,7 @@ final class _DiffViewState extends State<DiffView>
     onDraggingChanged: _setDragging,
     onCopy: widget.onCopy,
     child: DocumentView(
-      text: _presentation.span(theme, _syntax),
+      text: _presentation.span(theme, highlightRanges),
       plainText: _presentation.text,
       wrap: widget.wrap,
       selectable: widget.selectable,
@@ -817,7 +874,7 @@ final class _DiffViewState extends State<DiffView>
   ) {
     final plainText = _presentation.text.substring(row.start, row.end);
     final defaultRow = DocumentView(
-      text: _presentation.spanForRow(row, theme, _syntax),
+      text: _presentation.spanForRow(row, theme, highlightRanges),
       plainText: plainText,
       wrap: widget.wrap,
       selectable: widget.selectable,
@@ -1053,14 +1110,23 @@ TextStyle _styleForKind(_DiffPresentationKind kind, ThemeData theme) =>
       _DiffPresentationKind.context => TextStyle(color: theme.text),
       _DiffPresentationKind.addition => TextStyle(
         color: theme.success,
-        backgroundColor: const Color(0.05, 0.2, 0.1),
+        backgroundColor: _rowTint(theme, theme.success),
       ),
       _DiffPresentationKind.deletion => TextStyle(
         color: theme.danger,
-        backgroundColor: const Color(0.22, 0.06, 0.06),
+        backgroundColor: _rowTint(theme, theme.danger),
       ),
       _DiffPresentationKind.marker => TextStyle(color: theme.warning),
     };
+
+/// The fill behind a changed row: [status] mixed into the theme's surface.
+///
+/// Derived from the palette rather than fixed, the tint stays a light wash
+/// on a light palette and a dark one on a dark palette, and the row's
+/// status text keeps at least a 4.5:1 contrast ratio on it in both built-in
+/// palettes. The `+` and `-` prefixes carry the change without color.
+Color _rowTint(ThemeData theme, Color status) =>
+    Color.lerp(theme.surface, status, 0.15);
 
 enum _DiffPresentationKind { header, context, addition, deletion, marker }
 
@@ -1235,3 +1301,11 @@ _DiffPresentationKind _presentationKind(DiffLineKind kind) => switch (kind) {
   DiffLineKind.deletion => _DiffPresentationKind.deletion,
   DiffLineKind.noNewlineMarker => _DiffPresentationKind.marker,
 };
+
+/// Rejects a non-positive split width in every build mode, before the view
+/// changes anything.
+void _validateSplitColumnWidth(int width) {
+  if (width <= 0) {
+    throw ArgumentError.value(width, 'splitColumnWidth', 'must be positive');
+  }
+}

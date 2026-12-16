@@ -1,4 +1,4 @@
-// Press t to swap palettes, q to quit. Demonstrates Theme/ThemeData: one
+// Press t to cycle palettes, q to quit. Demonstrates Theme/ThemeData: one
 // InheritedWidget publishes a flat token set, and every widget below it
 // resolves its colors from the nearest enclosing Theme.
 
@@ -8,9 +8,14 @@ import 'src/shared/demo_scaffold.dart';
 
 void main() => runTuiApp(const ThemeDemoApp());
 
-/// Two presets with different surface, text, border, and accent colors,
-/// so a keypress visibly re-colors the subtree.
-const _midnight = ThemeData.dark;
+/// The built-in dark and light palettes, then a custom one derived from
+/// dark, so a keypress visibly re-colors the subtree.
+final _palettes = <(String, ThemeData)>[
+  ('dark', ThemeData.dark),
+  ('light', ThemeData.light),
+  ('sunset', _sunset),
+];
+
 final _sunset = ThemeData.dark.copyWith(
   surface: const Color(0.12, 0.06, 0.08),
   surfaceVariant: const Color(0.18, 0.09, 0.11),
@@ -29,7 +34,7 @@ class ThemeDemoApp extends StatefulWidget {
 }
 
 class _ThemeDemoAppState extends State<ThemeDemoApp> {
-  bool _sunsetActive = false;
+  int _palette = 0;
 
   KeyEventResult _onAppKey(FocusNode node, KeyEvent event) {
     if (!event.isPress) return KeyEventResult.ignored;
@@ -38,7 +43,7 @@ class _ThemeDemoAppState extends State<ThemeDemoApp> {
       return KeyEventResult.handled;
     }
     if (event.character == 't') {
-      setState(() => _sunsetActive = !_sunsetActive);
+      setState(() => _palette = (_palette + 1) % _palettes.length);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -48,14 +53,17 @@ class _ThemeDemoAppState extends State<ThemeDemoApp> {
   // This demo has no other focusable widget, so the key handler must be able
   // to hold primary focus itself — a `canRequestFocus: false` quit wrapper
   // would never receive a bubbled event here.
-  Widget build(BuildContext context) => Focus(
-    autofocus: true,
-    onKeyEvent: _onAppKey,
-    child: Theme(
-      data: _sunsetActive ? _sunset : _midnight,
-      child: _ThemedPanel(paletteName: _sunsetActive ? 'sunset' : 'midnight'),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final (name, data) = _palettes[_palette];
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _onAppKey,
+      child: Theme(
+        data: data,
+        child: _ThemedPanel(paletteName: name),
+      ),
+    );
+  }
 }
 
 /// Reads every token it paints from [Theme.of], so it never names a color.
@@ -71,7 +79,7 @@ class _ThemedPanel extends StatelessWidget {
     final theme = Theme.of(context);
     return DemoScaffold(
       title: 'Theme demo — $paletteName',
-      hint: 'Press t to swap palettes, q to quit.',
+      hint: 'Press t to cycle palettes, q to quit.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

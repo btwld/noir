@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:noir_driver/noir_driver.dart';
 import 'package:test/test.dart';
 
+import '../../example/dialog_demo.dart' show deployRelease;
+
 const _wideExamples = <String>{
   'chat_demo.dart',
   'data_table_demo.dart',
@@ -38,10 +40,10 @@ void main() {
         continue;
       }
 
-      if (name == 'inline_progress.dart') {
-        // An inline host draws one row beside the program's own output and
-        // never calls runTuiApp, so there is no drive-mode session to attach
-        // to. test/example/inline_progress_test.dart covers this entrypoint.
+      if (name == 'inline_progress.dart' || name == 'new_project.dart') {
+        // An inline host and a prompt session draw beside the program's own
+        // output and never call runTuiApp, so there is no drive-mode session
+        // to attach to. Their own tests under test/example/ cover them.
         continue;
       }
 
@@ -208,7 +210,7 @@ void main() {
       await driver.clickLocator(const DriverLocator.byKey('confirm-deploy'));
       final frame = await driver.capture();
       expect(frame, isNot(_paints('Confirm deployment')));
-      expect(frame, _paints('Deployment scheduled for noir 0.0.9.'));
+      expect(frame, _paints('Deployment scheduled for $deployRelease.'));
     });
 
     test(

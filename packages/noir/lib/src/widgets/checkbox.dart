@@ -90,7 +90,7 @@ class _CheckboxState extends State<Checkbox>
   @override
   void didUpdateWidget(Checkbox oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
   }
 
   @override

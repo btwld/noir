@@ -597,6 +597,160 @@ void main() {
       }
     });
   });
+
+  group('ListView scroll indicator', () {
+    /// Captures a plain list whose window starts at [offset] and returns its
+    /// indicator gutter, the last column, top to bottom.
+    List<String> gutter({
+      required int itemCount,
+      required int height,
+      required int itemExtent,
+      required int offset,
+    }) {
+      final capture = BufferCapture(width: 8, height: 8);
+      final viewport = ViewportController(
+        contentExtent: itemCount,
+        viewportExtent: height ~/ itemExtent,
+        scrollOffset: offset,
+      );
+      try {
+        final frame = capture.capture(
+          SizedBox(
+            width: 8,
+            child: ListView(
+              itemCount: itemCount,
+              height: height,
+              itemExtent: itemExtent,
+              controller: viewport,
+              showScrollIndicator: true,
+              itemBuilder: (context, index, selected) => Text('r$index'),
+            ),
+          ),
+        );
+        expect(viewport.scrollOffset, offset);
+        return [for (var y = 0; y < height; y++) frame.getChar(7, y)];
+      } finally {
+        capture.dispose();
+        viewport.dispose();
+      }
+    }
+
+    test('multi-row items put the arrows on the list edges', () {
+      // Six rows of two-row items show three items. The down arrow belongs on
+      // the list's last row, not on the third row of the box.
+      expect(gutter(itemCount: 10, height: 6, itemExtent: 2, offset: 0), [
+        ' ',
+        ' ',
+        ' ',
+        ' ',
+        ' ',
+        '▼',
+      ]);
+      expect(gutter(itemCount: 10, height: 6, itemExtent: 2, offset: 3), [
+        '▲',
+        ' ',
+        ' ',
+        ' ',
+        ' ',
+        '▼',
+      ]);
+      expect(gutter(itemCount: 10, height: 6, itemExtent: 2, offset: 7), [
+        '▲',
+        ' ',
+        ' ',
+        ' ',
+        ' ',
+        ' ',
+      ]);
+    });
+
+    test('one tall item that hides items both ways shows both arrows', () {
+      expect(gutter(itemCount: 3, height: 3, itemExtent: 3, offset: 1), [
+        '▲',
+        ' ',
+        '▼',
+      ]);
+    });
+
+    test('rows left over below the last whole item stay in the window', () {
+      // Seven rows hold three two-row items; the arrow marks the list's own
+      // bottom edge.
+      expect(
+        gutter(itemCount: 10, height: 7, itemExtent: 2, offset: 0).last,
+        '▼',
+      );
+    });
+
+    test('a list with no room for one item builds and paints nothing', () {
+      for (final (height, itemExtent) in [(0, 1), (1, 2)]) {
+        final recorder = _Recorder();
+        final capture = BufferCapture(width: 6, height: 3);
+        try {
+          final frame = capture.capture(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListView(
+                  itemCount: 5,
+                  height: height,
+                  itemExtent: itemExtent,
+                  selectedIndex: 2,
+                  showScrollIndicator: true,
+                  itemBuilder: recorder.build,
+                ),
+                const Text('below'),
+              ],
+            ),
+          );
+          final lines = frame.toLines();
+          expect(recorder.built, isEmpty, reason: 'height $height');
+          expect(
+            lines.take(height).join().trim(),
+            isEmpty,
+            reason: 'no row and no arrow for height $height',
+          );
+          expect(lines[height].trim(), 'below');
+        } finally {
+          capture.dispose();
+        }
+      }
+    });
+
+    test('a zero-row list takes navigation keys and still paints '
+        'nothing', () async {
+      final recorder = _Recorder();
+      final app = createTuiTestApp(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListView(
+              autofocus: true,
+              itemCount: 5,
+              height: 0,
+              selectedIndex: 0,
+              showScrollIndicator: true,
+              itemBuilder: recorder.build,
+            ),
+            const Text('below'),
+          ],
+        ),
+        width: 6,
+        height: 2,
+      );
+      try {
+        await _settle(app);
+        app.mockInput
+          ..pressPageDown()
+          ..pressArrow(ArrowDirection.down)
+          ..pressPageUp();
+        app.pumpFrame();
+        expect(recorder.built, isEmpty);
+        expect(app.captureFrame().toLines().first.trim(), 'below');
+      } finally {
+        app.dispose();
+      }
+    });
+  });
 }
 
 /// Lets autofocus and the first build settle before a test drives input.

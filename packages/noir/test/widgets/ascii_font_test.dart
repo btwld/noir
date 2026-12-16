@@ -183,6 +183,38 @@ void main() {
     }
   });
 
+  test('a collapsed selection inside a joined emoji paints no glyph', () {
+    // An unsupported ZWJ family emoji is one grapheme of eight UTF-16 units
+    // drawn with the space glyph's width.
+    const text = 'A\u{1F468}\u200D\u{1F469}\u200D\u{1F467}B';
+    final capture = BufferCapture(width: 20, height: 4);
+    try {
+      for (var offset = 1; offset <= text.length - 1; offset++) {
+        final frame = capture.capture(
+          AsciiFont(
+            text,
+            selection: TextHighlight(
+              start: offset,
+              end: offset,
+              backgroundColor: Color.blue,
+            ),
+          ),
+        );
+        for (var y = 0; y < frame.height; y++) {
+          for (var x = 0; x < frame.width; x++) {
+            expect(
+              frame.getBackgroundColor(x, y),
+              isNot(Color.blue),
+              reason: 'offset $offset painted ($x, $y)',
+            );
+          }
+        }
+      }
+    } finally {
+      capture.dispose();
+    }
+  });
+
   test('font glyph spaces preserve content painted underneath', () {
     final capture = BufferCapture(width: 5, height: 4);
     try {

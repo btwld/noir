@@ -255,6 +255,52 @@ void main() {
       expect(log, <String>['first:0', 'second:1', 'second:1']);
     });
 
+    test('a key change cancels the replaced effect exactly once', () {
+      final host = TestElementHost();
+      addTearDown(host.dispose);
+      final source = signal(0);
+      addTearDown(source.dispose);
+      var key = 0;
+      final log = <String>[];
+
+      Widget buildRoot() => SignalBuilder(
+        builder: (context) {
+          final installed = key;
+          useSignalEffect(() {
+            final value = source.value;
+            log.add('run:$installed:$value');
+            return () => log.add('cleanup:$installed:$value');
+          }, keys: <Object?>[key]);
+          return const Container();
+        },
+      );
+
+      host.mount(buildRoot());
+      key = 1;
+      host.update(buildRoot());
+      host.pumpBuild();
+      expect(log, <String>['run:0:0', 'run:1:0', 'cleanup:0:0']);
+
+      source.value = 1;
+      expect(log, <String>[
+        'run:0:0',
+        'run:1:0',
+        'cleanup:0:0',
+        'cleanup:1:0',
+        'run:1:1',
+      ], reason: 'only the replacement effect reacts');
+
+      host.dispose();
+      expect(log, <String>[
+        'run:0:0',
+        'run:1:0',
+        'cleanup:0:0',
+        'cleanup:1:0',
+        'run:1:1',
+        'cleanup:1:1',
+      ], reason: 'teardown cancels only the live effect, once');
+    });
+
     test('a throwing cleanup still releases the rest of the host', () {
       final host = TestElementHost();
       final log = <String>[];

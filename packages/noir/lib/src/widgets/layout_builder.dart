@@ -50,6 +50,10 @@ typedef LayoutWidgetBuilder =
 /// The builder reads inherited widgets exactly as an ordinary `build` method
 /// does: a dependency it stops reading stops rebuilding it.
 ///
+/// An ancestor that replaces a resource and retires the old one with
+/// [State.deferDispose] keeps it alive until this widget's layout-time build
+/// has moved the built subtree to the replacement.
+///
 /// Do not depend on the builder running a fixed number of times, and do not
 /// perform work in it that a repeated run would duplicate: it is called from
 /// layout, which the framework may run more than once for one visible change.
@@ -130,6 +134,11 @@ class _LayoutBuilderElement extends RenderObjectElement {
   void rebuild() {
     owner.clearDirty(this);
     _needsBuild = true;
+    if (_children.isNotEmpty) {
+      // The children this build will update may still read a resource an
+      // ancestor just retired; hold its release until they are updated.
+      owner.markNeedsLayoutBuild(this);
+    }
     renderObject?.markNeedsLayout();
   }
 
@@ -162,13 +171,17 @@ class _LayoutBuilderElement extends RenderObjectElement {
   /// finalized. This build happens after the frame's `buildScope` has already
   /// finalized, so without this call the old child would keep its focus
   /// registrations, tickers, and subscriptions for at least one more frame.
+  /// It also releases the resources ancestors retired with
+  /// `State.deferDispose`, which waited for this build.
   void _buildWithConstraints(BoxConstraints constraints) {
     if (!_needsBuild && constraints == _lastConstraints) {
       return;
     }
     _buildConstraints = constraints;
     super.rebuild();
-    owner.finalizeTree();
+    owner
+      ..clearNeedsLayoutBuild(this)
+      ..finalizeTree();
     _needsBuild = false;
     _lastConstraints = constraints;
   }
@@ -234,6 +247,8 @@ class _LayoutBuilderElement extends RenderObjectElement {
       return;
     }
     final failures = FirstErrorRecorder();
+    // Its children unmount below, so nothing waits for their update.
+    owner.clearNeedsLayoutBuild(this);
     // Null only while a failed mount is rolled back: the render object is
     // created after `Element.mount` has already marked this element mounted.
     final render = _renderObjectOrNull;

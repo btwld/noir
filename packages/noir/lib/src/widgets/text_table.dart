@@ -118,6 +118,9 @@ class TextTable extends StatefulWidget {
   final Color borderColor;
 
   /// Whether pointer and keyboard selection are enabled.
+  ///
+  /// Turning it off ends a current selection and any drag extending it, and
+  /// reports the change through `onSelectionChanged`.
   final bool selectable;
 
   /// Optional controlled highlight over row-major text.
@@ -154,16 +157,28 @@ final class _TextTableState extends State<TextTable>
   TextSelection? _selection;
   bool _dragging = false;
 
+  /// Row-major text the current selection offsets refer to.
+  late String _plainText;
+
   @override
   FocusNode? get widgetFocusNode => widget.focusNode;
 
   @override
+  void initState() {
+    super.initState();
+    _plainText = serializeTextTableContent(widget.content);
+  }
+
+  @override
   void didUpdateWidget(TextTable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    syncFocusNode(oldWidget.focusNode);
+    syncFocusNode();
     final plainText = serializeTextTableContent(widget.content);
-    final selection = _selection;
-    if (selection != null && selection.end > plainText.length) {
+    final survives = selectionSurvivesReplacement(_plainText, plainText);
+    _plainText = plainText;
+    if (survives && widget.selectable) return;
+    _dragging = false;
+    if (_selection != null) {
       _selection = null;
       widget.onSelectionChanged?.call(null);
     }

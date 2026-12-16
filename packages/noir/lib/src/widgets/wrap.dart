@@ -6,6 +6,9 @@ import '../render/geometry.dart';
 import '../rendering/wrap.dart';
 
 /// Arranges children into horizontal or vertical runs.
+///
+/// Runs that overflow a constrained width or height are clipped to this
+/// widget's bounds rather than painting over neighboring content.
 class Wrap extends MultiChildRenderObjectWidget {
   /// Creates a wrapping layout in whole terminal cells.
   const Wrap({

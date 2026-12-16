@@ -350,29 +350,45 @@ void main() {
     }
   });
 
-  test('theme demo swaps every chrome token with one keypress', () async {
+  test('theme demo cycles dark, light, and a custom palette', () async {
     final app = createTuiTestApp(const ThemeDemoApp(), width: 60, height: 14);
     try {
       await _settle(app);
-      expect(_render(app), contains('midnight'));
-      final midnight = app.captureFrame();
-      final midnightTitle = midnight.findText('Theme demo').single;
-      expect(
-        midnight.getForegroundColor(midnightTitle.x, midnightTitle.y),
-        Color.white,
-      );
+      Color titleColor() {
+        final frame = app.captureFrame();
+        final title = frame.findText('Theme demo').single;
+        return frame.getForegroundColor(title.x, title.y);
+      }
+
+      // The buffer keeps 8-bit channels.
+      Matcher near(Color color) => isA<Color>()
+          .having((c) => c.r, 'r', closeTo(color.r, 1 / 255))
+          .having((c) => c.g, 'g', closeTo(color.g, 1 / 255))
+          .having((c) => c.b, 'b', closeTo(color.b, 1 / 255));
+      Color surfaceColor() => app.captureFrame().getBackgroundColor(0, 0);
+
+      expect(_render(app), contains('dark'));
+      expect(titleColor(), near(ThemeData.dark.text));
+      expect(surfaceColor(), near(ThemeData.dark.surface));
 
       app.mockInput.typeText('t');
       await _settle(app);
-
-      final sunset = app.captureFrame();
-      expect(_render(app), contains('sunset'));
-      final sunsetTitle = sunset.findText('Theme demo').single;
+      expect(_render(app), contains('light'));
       expect(
-        sunset.getForegroundColor(sunsetTitle.x, sunsetTitle.y),
-        isNot(Color.white),
+        titleColor(),
+        near(ThemeData.light.text),
         reason: 'the scaffold title reads the swapped text token',
       );
+      expect(surfaceColor(), near(ThemeData.light.surface));
+
+      app.mockInput.typeText('t');
+      await _settle(app);
+      expect(_render(app), contains('sunset'));
+      expect(titleColor(), isNot(ThemeData.dark.text));
+
+      app.mockInput.typeText('t');
+      await _settle(app);
+      expect(_render(app), contains('dark'));
     } finally {
       app.dispose();
     }
@@ -385,6 +401,52 @@ void main() {
       final rendered = app.captureFrame().toText();
       expect(rendered, contains('ASCII'));
       expect(rendered, contains('void main'));
+    } finally {
+      app.dispose();
+    }
+  });
+
+  test('components demo lands on a fresh frame after each resize', () async {
+    // A resize must leave no stale cells and no layout from the old size:
+    // the frame after a transition equals a fresh start at the new size.
+    const sizes = [(80, 24), (100, 30), (120, 40), (80, 24)];
+    Future<List<String>> freshFrame(int width, int height) async {
+      final app = createTuiTestApp(
+        const ComponentsDemoApp(),
+        width: width,
+        height: height,
+      );
+      try {
+        await _settle(app);
+        app.mockInput.pressCtrl('s'); // Hold the spinner on one frame.
+        await _settle(app);
+        return _cellRows(app);
+      } finally {
+        app.dispose();
+      }
+    }
+
+    final (startWidth, startHeight) = sizes.first;
+    final app = createTuiTestApp(
+      const ComponentsDemoApp(),
+      width: startWidth,
+      height: startHeight,
+    );
+    try {
+      await _settle(app);
+      app.mockInput.pressCtrl('s');
+      await _settle(app);
+      for (final (width, height) in sizes.skip(1)) {
+        app.resize(width, height);
+        await _settle(app);
+        final resized = _cellRows(app);
+        expect(resized, hasLength(height));
+        expect(
+          resized,
+          await freshFrame(width, height),
+          reason: 'after resizing to ${width}x$height',
+        );
+      }
     } finally {
       app.dispose();
     }
@@ -413,4 +475,20 @@ Future<void> _settle(TuiTestApp app) async {
   await Future<void>.delayed(Duration.zero);
   await Future<void>.delayed(Duration.zero);
   app.pumpFrame();
+}
+
+/// Each row of the frame as its characters, colors, and attributes.
+List<String> _cellRows(TuiTestApp app) {
+  final frame = app.captureFrame();
+  return [
+    for (var y = 0; y < frame.height; y++)
+      [
+        for (var x = 0; x < frame.width; x++)
+          () {
+            final cell = frame.getCell(x, y);
+            return '${cell.char}|${cell.foreground}|${cell.background}|'
+                '${cell.attributes}';
+          }(),
+      ].join(' '),
+  ];
 }
