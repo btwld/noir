@@ -14,10 +14,10 @@ For upgrade steps, see the [0.1.0 migration guide](MIGRATING_0.1.0.md).
 ### Added
 
 - `PromptSession` asks `confirm`, `select`, and `text` questions in a few
-  rows below the cursor on stderr and leaves a one-line receipt in the
-  scrollback; a sensitive answer is masked. Each question completes with a
-  `PromptResult`: `PromptAnswered`, `PromptCancelled` with a
-  `PromptCancelReason` (Escape, Ctrl+C, or end of input), or
+  rows below the cursor on stderr and leaves a one-line receipt, cut to the
+  terminal's width, in the scrollback. A sensitive answer is masked. Each
+  question completes with a `PromptResult`: `PromptAnswered`, `PromptCancelled`
+  with a `PromptCancelReason` (Escape, Ctrl+C, or end of input), or
   `PromptUnavailable`. A question is unavailable, and nothing is read, when
   standard input or the output is not a terminal or cannot redraw in place,
   when standard input is already being read elsewhere or has ended, and
