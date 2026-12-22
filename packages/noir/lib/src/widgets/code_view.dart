@@ -227,7 +227,10 @@ mixin HighlightedTextStateMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
-  /// Refreshes highlights, restoring the previous ranges and request on error.
+  /// Refreshes highlights, restoring the previous ranges and request only if
+  /// [onHighlightError] throws during the refresh. If it returns, the text
+  /// stays plain.
+  ///
   /// A rejected request leaves no pending future, so its generation can be
   /// reused.
   void replaceHighlights(

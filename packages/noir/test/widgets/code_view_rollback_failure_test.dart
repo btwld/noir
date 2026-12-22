@@ -63,11 +63,6 @@ void main() {
       app.pumpFrame();
       expect(line(), startsWith('alpha'));
       expect(app.captureFrame(), BufferMatchers.hasColorAt(0, 0, Color.red));
-      // The rejected answer's own style never shows.
-      expect(
-        app.captureFrame(),
-        isNot(BufferMatchers.hasColorAt(0, 0, Color.blue)),
-      );
       expect(
         app.captureFrame(),
         isNot(BufferMatchers.hasColorAt(3, 0, Color.red)),
@@ -88,14 +83,15 @@ void main() {
   }
 
   group('with a previous asynchronous highlighter', () {
-    CodeView rejectedView() => CodeView(
+    CodeView rejectedView(StateError handlerError) => CodeView(
       code: 'bravo',
       showLineNumbers: false,
       highlighter: const _Throws(),
-      onHighlightError: (error, stackTrace) => throw StateError('handler'),
+      onHighlightError: (error, stackTrace) => throw handlerError,
     );
 
     test('an answered request keeps its ranges', () async {
+      final handlerError = StateError('handler');
       final previous = _Deferred();
       mount(
         CodeView(code: 'alpha', showLineNumbers: false, highlighter: previous),
@@ -105,7 +101,7 @@ void main() {
       app.pumpFrame();
       expect(app.captureFrame(), BufferMatchers.hasColorAt(0, 0, Color.red));
 
-      expect(reject(rejectedView()).$1, isA<StateError>());
+      expect(reject(rejectedView(handlerError)).$1, same(handlerError));
       app.pumpFrame();
       expect(line(), startsWith('alpha'));
       expect(app.captureFrame(), BufferMatchers.hasColorAt(0, 0, Color.red));
@@ -113,12 +109,13 @@ void main() {
     });
 
     test('a pending request still applies its answer', () async {
+      final handlerError = StateError('handler');
       final previous = _Deferred();
       CodeView view(String code) =>
           CodeView(code: code, showLineNumbers: false, highlighter: previous);
       mount(view('alpha'));
 
-      expect(reject(rejectedView()).$1, isA<StateError>());
+      expect(reject(rejectedView(handlerError)).$1, same(handlerError));
       app.pumpFrame();
       expect(
         app.captureFrame(),
@@ -134,11 +131,12 @@ void main() {
     });
 
     test('a pending request superseded by a later update is dropped', () async {
+      final handlerError = StateError('handler');
       final previous = _Deferred();
       CodeView view(String code) =>
           CodeView(code: code, showLineNumbers: false, highlighter: previous);
       mount(view('alpha'));
-      expect(reject(rejectedView()).$1, isA<StateError>());
+      expect(reject(rejectedView(handlerError)).$1, same(handlerError));
       key.currentState!.show(view('charlie'));
       app.pumpFrame();
       previous.answer('alpha');
