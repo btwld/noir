@@ -14,14 +14,13 @@ building an app, start with [Build a task list](getting-started.md).
 
 ## Install and import
 
-The published 0.0.1 companion requires Noir 0.0.5. An application
-declares both packages; the
-[package overview](../README.md) also covers a repository checkout:
+Declare both packages in your application’s `pubspec.yaml`. For a local
+checkout, see the [package overview](../README.md).
 
 ```yaml
 dependencies:
-  noir: ^0.0.5
-  noir_signals: ^0.0.1
+  noir: ^0.1.0
+  noir_signals: ^0.1.0
 ```
 
 ```dart

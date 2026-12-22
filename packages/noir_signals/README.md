@@ -13,7 +13,7 @@ user actions in one runnable app.
 
 ## Install
 
-Add the published companion beside Noir. Version 0.0.1 requires Noir 0.0.5:
+Add Noir and Signals together so Dart can select compatible versions.
 
 ```sh
 dart pub add noir noir_signals
@@ -21,8 +21,8 @@ dart pub add noir noir_signals
 
 ```yaml
 dependencies:
-  noir: ^0.0.5
-  noir_signals: ^0.0.1
+  noir: ^0.1.0
+  noir_signals: ^0.1.0
 ```
 
 ### Inside the Noir repository

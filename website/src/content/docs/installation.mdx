@@ -56,13 +56,12 @@ From your project directory:
 dart pub add noir noir_signals
 ```
 
-For an existing project, these compatible lower bounds also admit the
-published packages. `dart pub add` chooses constraints for your project.
+If you edit `pubspec.yaml` by hand, update both constraints together.
 
 ```yaml filename="pubspec.yaml"
 dependencies:
-  noir: ^0.0.5
-  noir_signals: ^0.0.1
+  noir: ^0.1.0
+  noir_signals: ^0.1.0
 ```
 
 Files that use hooks import both libraries:
