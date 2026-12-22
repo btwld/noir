@@ -121,6 +121,9 @@ class CodeView extends StatefulWidget {
   final SelectionCopyCallback? onCopy;
 
   /// Receives validation, synchronous, and asynchronous highlight failures.
+  ///
+  /// Throwing on a synchronous failure during an update rejects the update
+  /// and keeps the previous code and highlighting.
   final HighlightErrorCallback? onHighlightError;
 
   /// Receives the first visible visual line after vertical scrolling.
@@ -147,7 +150,7 @@ final class _CodeViewState extends State<CodeView>
     if (widget.code != oldWidget.code ||
         widget.language != oldWidget.language ||
         !identical(widget.highlighter, oldWidget.highlighter)) {
-      refreshHighlights(widget.code, widget.highlighter, widget.language);
+      replaceHighlights(widget.code, widget.highlighter, widget.language);
     }
   }
 
@@ -185,7 +188,8 @@ final class _CodeViewState extends State<CodeView>
 /// replaced, or one that arrives after the view is gone, is dropped. A
 /// failure, whether the highlighter throws, its future fails, or its ranges
 /// do not fit the text, leaves the text plain and is passed to
-/// [onHighlightError] once.
+/// [onHighlightError] once. If the handler throws during [replaceHighlights],
+/// the previous highlighting is restored.
 @internal
 mixin HighlightedTextStateMixin<T extends StatefulWidget> on State<T> {
   List<StyledTextRange> _highlightRanges = const <StyledTextRange>[];
@@ -220,6 +224,25 @@ mixin HighlightedTextStateMixin<T extends StatefulWidget> on State<T> {
       );
     } else {
       _acceptHighlights(generation, text, result);
+    }
+  }
+
+  /// Refreshes highlights, restoring the previous ranges and request on error.
+  /// A rejected request leaves no pending future, so its generation can be
+  /// reused.
+  void replaceHighlights(
+    String text,
+    CodeHighlighter highlighter,
+    String? language,
+  ) {
+    final previousRanges = _highlightRanges;
+    final previousGeneration = _highlightGeneration;
+    try {
+      refreshHighlights(text, highlighter, language);
+    } on Object {
+      _highlightRanges = previousRanges;
+      _highlightGeneration = previousGeneration;
+      rethrow;
     }
   }
 
